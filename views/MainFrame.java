@@ -4,6 +4,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -12,15 +13,19 @@ import javax.swing.SwingUtilities;
 
 public class MainFrame extends JFrame {
 
+    private static final int SIDEBAR_WIDTH = 180;
+
     private final JSplitPane splitPane;
     private final CategoryPanel categoryPanel;
     private final MenuPanel menuPanel;
-    private final JButton categoryNavButton;
-    private final JButton menuNavButton;
+    private final JComponent mejaPembeliPanel;
+    private final JComponent pembayaranPanel;
+    private final JComponent userLogPanel;
+    private final JButton[] navButtons;
 
     public MainFrame() {
         setTitle("Artisantz POS");
-        setSize(900, 560);
+        setSize(1050, 620);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
@@ -32,50 +37,75 @@ public class MainFrame extends JFrame {
         JLabel brandLabel = new JLabel("Artisantz POS");
         brandLabel.setAlignmentX(LEFT_ALIGNMENT);
 
-        categoryNavButton = new JButton("Kategori Menu");
-        categoryNavButton.setAlignmentX(LEFT_ALIGNMENT);
+        JButton categoryNavButton = createNavButton("Kategori Menu");
+        JButton menuNavButton = createNavButton("Daftar Menu");
+        JButton mejaPembeliNavButton = createNavButton("Meja & Pembeli");
+        JButton pembayaranNavButton = createNavButton("Pembayaran");
+        JButton userLogNavButton = createNavButton("User & Log");
 
-        menuNavButton = new JButton("Daftar Menu");
-        menuNavButton.setAlignmentX(LEFT_ALIGNMENT);
+        navButtons = new JButton[] {
+                categoryNavButton,
+                menuNavButton,
+                mejaPembeliNavButton,
+                pembayaranNavButton,
+                userLogNavButton
+        };
 
         sidebar.add(brandLabel);
         sidebar.add(Box.createVerticalStrut(16));
-        sidebar.add(categoryNavButton);
-        sidebar.add(Box.createVerticalStrut(8));
-        sidebar.add(menuNavButton);
+        for (JButton button : navButtons) {
+            sidebar.add(button);
+            sidebar.add(Box.createVerticalStrut(8));
+        }
         sidebar.add(Box.createVerticalGlue());
 
-        // Dua panel konten terpisah
+        // Panel konten
         categoryPanel = new CategoryPanel();
         menuPanel = new MenuPanel();
+        mejaPembeliPanel = extractContent(new FrameMejaPembeli());
+        pembayaranPanel = extractContent(new FramePembayaran());
+        userLogPanel = extractContent(new FrameUserLog());
 
         // JSplitPane memisahkan sidebar kiri dan konten kanan (murni javax.swing)
         splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, categoryPanel);
-        splitPane.setDividerLocation(180);
+        splitPane.setDividerLocation(SIDEBAR_WIDTH);
         splitPane.setDividerSize(4);
         splitPane.setEnabled(false);
 
-        categoryNavButton.addActionListener(e -> showCategoryPage());
-        menuNavButton.addActionListener(e -> showMenuPage());
+        categoryNavButton.addActionListener(e -> {
+            categoryPanel.loadData();
+            showPage(categoryPanel, categoryNavButton);
+        });
+        menuNavButton.addActionListener(e -> {
+            menuPanel.loadData();
+            showPage(menuPanel, menuNavButton);
+        });
+        mejaPembeliNavButton.addActionListener(e -> showPage(mejaPembeliPanel, mejaPembeliNavButton));
+        pembayaranNavButton.addActionListener(e -> showPage(pembayaranPanel, pembayaranNavButton));
+        userLogNavButton.addActionListener(e -> showPage(userLogPanel, userLogNavButton));
 
         setContentPane(splitPane);
-        showCategoryPage();
+        showPage(categoryPanel, categoryNavButton);
     }
 
-    private void showCategoryPage() {
-        categoryPanel.loadData();
-        splitPane.setRightComponent(categoryPanel);
-        splitPane.setDividerLocation(180);
-        categoryNavButton.setEnabled(false);
-        menuNavButton.setEnabled(true);
+    private JButton createNavButton(String text) {
+        JButton button = new JButton(text);
+        button.setAlignmentX(LEFT_ALIGNMENT);
+        return button;
     }
 
-    private void showMenuPage() {
-        menuPanel.loadData();
-        splitPane.setRightComponent(menuPanel);
-        splitPane.setDividerLocation(180);
-        categoryNavButton.setEnabled(true);
-        menuNavButton.setEnabled(false);
+    private JComponent extractContent(JFrame sourceFrame) {
+        JComponent content = (JComponent) sourceFrame.getContentPane();
+        sourceFrame.dispose();
+        return content;
+    }
+
+    private void showPage(JComponent panel, JButton activeButton) {
+        splitPane.setRightComponent(panel);
+        splitPane.setDividerLocation(SIDEBAR_WIDTH);
+        for (JButton button : navButtons) {
+            button.setEnabled(button != activeButton);
+        }
     }
 
     public static void main(String[] args) {
