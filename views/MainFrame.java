@@ -1,59 +1,81 @@
 package views;
 
+import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTable;
+import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
-import javax.swing.table.DefaultTableModel;
 
 public class MainFrame extends JFrame {
 
-    private JTable categoryTable;
-    private JTable menuTable;
+    private final JSplitPane splitPane;
+    private final CategoryPanel categoryPanel;
+    private final MenuPanel menuPanel;
+    private final JButton categoryNavButton;
+    private final JButton menuNavButton;
 
     public MainFrame() {
         setTitle("Artisantz POS");
-        setSize(700, 500);
+        setSize(900, 560);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
-        JPanel mainPanel = new JPanel();
-        mainPanel.setLayout(new BoxLayout(mainPanel, BoxLayout.Y_AXIS));
+        // Sidebar navigasi kiri (100% Swing)
+        JPanel sidebar = new JPanel();
+        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+        sidebar.setBorder(BorderFactory.createEmptyBorder(16, 12, 16, 12));
 
-        // Tabel Kategori Menu
-        JLabel categoryLabel = new JLabel("Kategori Menu");
-        String[] categoryColumns = {"ID", "Nama Kategori", "Keterangan"};
-        Object[][] categoryData = {
-            {"K01", "Kopi", "Minuman kopi"},
-            {"K02", "Non-Kopi", "Minuman non kopi"},
-            {"K03", "Makanan", "Makanan berat"},
-            {"K04", "Snack", "Makanan ringan"}
-        };
-        categoryTable = new JTable(new DefaultTableModel(categoryData, categoryColumns));
-        JScrollPane categoryScroll = new JScrollPane(categoryTable);
+        JLabel brandLabel = new JLabel("Artisantz POS");
+        brandLabel.setAlignmentX(LEFT_ALIGNMENT);
 
-        // Tabel Menu
-        JLabel menuLabel = new JLabel("Daftar Menu");
-        String[] menuColumns = {"ID", "Nama Menu", "Kategori", "Harga", "Status"};
-        Object[][] menuData = {
-            {"M01", "Americano", "Kopi", "22000", "Tersedia"},
-            {"M02", "Caffe Latte", "Kopi", "28000", "Tersedia"},
-            {"M03", "Matcha Latte", "Non-Kopi", "30000", "Tersedia"},
-            {"M04", "Nasi Goreng", "Makanan", "35000", "Tersedia"},
-            {"M05", "Croissant", "Snack", "20000", "Habis"}
-        };
-        menuTable = new JTable(new DefaultTableModel(menuData, menuColumns));
-        JScrollPane menuScroll = new JScrollPane(menuTable);
+        categoryNavButton = new JButton("Kategori Menu");
+        categoryNavButton.setAlignmentX(LEFT_ALIGNMENT);
 
-        mainPanel.add(categoryLabel);
-        mainPanel.add(categoryScroll);
-        mainPanel.add(menuLabel);
-        mainPanel.add(menuScroll);
+        menuNavButton = new JButton("Daftar Menu");
+        menuNavButton.setAlignmentX(LEFT_ALIGNMENT);
 
-        setContentPane(mainPanel);
+        sidebar.add(brandLabel);
+        sidebar.add(Box.createVerticalStrut(16));
+        sidebar.add(categoryNavButton);
+        sidebar.add(Box.createVerticalStrut(8));
+        sidebar.add(menuNavButton);
+        sidebar.add(Box.createVerticalGlue());
+
+        // Dua panel konten terpisah
+        categoryPanel = new CategoryPanel();
+        menuPanel = new MenuPanel();
+
+        // JSplitPane memisahkan sidebar kiri dan konten kanan (murni javax.swing)
+        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, categoryPanel);
+        splitPane.setDividerLocation(180);
+        splitPane.setDividerSize(4);
+        splitPane.setEnabled(false);
+
+        categoryNavButton.addActionListener(e -> showCategoryPage());
+        menuNavButton.addActionListener(e -> showMenuPage());
+
+        setContentPane(splitPane);
+        showCategoryPage();
+    }
+
+    private void showCategoryPage() {
+        categoryPanel.loadData();
+        splitPane.setRightComponent(categoryPanel);
+        splitPane.setDividerLocation(180);
+        categoryNavButton.setEnabled(false);
+        menuNavButton.setEnabled(true);
+    }
+
+    private void showMenuPage() {
+        menuPanel.loadData();
+        splitPane.setRightComponent(menuPanel);
+        splitPane.setDividerLocation(180);
+        categoryNavButton.setEnabled(true);
+        menuNavButton.setEnabled(false);
     }
 
     public static void main(String[] args) {
