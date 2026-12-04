@@ -18,7 +18,8 @@ public class MainFrame extends JFrame {
     private final JSplitPane splitPane;
     private final CategoryPanel categoryPanel;
     private final MenuPanel menuPanel;
-    private final JComponent mejaPembeliPanel;
+    private final MejaPanel mejaPanel;
+    private final PembeliPanel pembeliPanel;
     private final JComponent pembayaranPanel;
     private final JComponent userLogPanel;
     private final JButton[] navButtons;
@@ -39,14 +40,16 @@ public class MainFrame extends JFrame {
 
         JButton categoryNavButton = createNavButton("Kategori Menu");
         JButton menuNavButton = createNavButton("Daftar Menu");
-        JButton mejaPembeliNavButton = createNavButton("Meja & Pembeli");
+        JButton mejaNavButton = createNavButton("Meja");
+        JButton pembeliNavButton = createNavButton("Pembeli");
         JButton pembayaranNavButton = createNavButton("Pembayaran");
         JButton userLogNavButton = createNavButton("User & Log");
 
         navButtons = new JButton[] {
                 categoryNavButton,
                 menuNavButton,
-                mejaPembeliNavButton,
+                mejaNavButton,
+                pembeliNavButton,
                 pembayaranNavButton,
                 userLogNavButton
         };
@@ -62,7 +65,8 @@ public class MainFrame extends JFrame {
         // Panel konten
         categoryPanel = new CategoryPanel();
         menuPanel = new MenuPanel();
-        mejaPembeliPanel = extractContent(new FrameMejaPembeli());
+        mejaPanel = new MejaPanel();
+        pembeliPanel = new PembeliPanel();
         pembayaranPanel = extractContent(new FramePembayaran());
         userLogPanel = extractContent(new FrameUserLog());
 
@@ -80,7 +84,12 @@ public class MainFrame extends JFrame {
             menuPanel.loadData();
             showPage(menuPanel, menuNavButton);
         });
-        mejaPembeliNavButton.addActionListener(e -> showPage(mejaPembeliPanel, mejaPembeliNavButton));
+        mejaNavButton.addActionListener(e -> {
+            showPage(mejaPanel, mejaNavButton);
+        });
+        pembeliNavButton.addActionListener(e -> {
+            showPage(pembeliPanel, pembeliNavButton);
+        });
         pembayaranNavButton.addActionListener(e -> showPage(pembayaranPanel, pembayaranNavButton));
         userLogNavButton.addActionListener(e -> showPage(userLogPanel, userLogNavButton));
 
