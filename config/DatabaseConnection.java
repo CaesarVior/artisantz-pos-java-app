@@ -8,35 +8,38 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
 
-public class DatabaseConnection {
+public class DatabaseConnection implements ConnectionProvider {
 
-    private static final Path ENV_PATH = Path.of(".env");
-    private static final Path LIB_DIR = Path.of("lib");
-    private static Map<String, String> envCache;
-    private static Driver cachedDriver;
+    private static final Path DEFAULT_ENV_PATH = Path.of(".env");
+    private static final Path DEFAULT_LIB_DIR = Path.of("lib");
 
-    private DatabaseConnection() {
+    private final EnvLoader envLoader;
+    private final Path libDir;
+    private Driver cachedDriver;
+
+    public DatabaseConnection() {
+        this(new EnvLoader(DEFAULT_ENV_PATH), DEFAULT_LIB_DIR);
     }
 
-    public static Connection getConnection() throws SQLException {
-        Map<String, String> env = loadEnv();
+    public DatabaseConnection(EnvLoader envLoader, Path libDir) {
+        this.envLoader = envLoader;
+        this.libDir = libDir;
+    }
 
-        String host = requireEnv(env, "DB_HOST");
-        String port = requireEnv(env, "DB_PORT");
-        String name = requireEnv(env, "DB_NAME");
+    @Override
+    public Connection getConnection() throws SQLException {
+        String host = envLoader.require("DB_HOST");
+        String port = envLoader.require("DB_PORT");
+        String name = envLoader.require("DB_NAME");
         String url = "jdbc:mysql://" + host + ":" + port + "/" + name;
 
         Properties props = new Properties();
-        props.setProperty("user", requireEnv(env, "DB_USER"));
-        props.setProperty("password", env.getOrDefault("DB_PASS", ""));
+        props.setProperty("user", envLoader.require("DB_USER"));
+        props.setProperty("password", envLoader.getOrDefault("DB_PASS", ""));
         props.setProperty("useSSL", "false");
         props.setProperty("allowPublicKeyRetrieval", "true");
         props.setProperty("serverTimezone", "Asia/Jakarta");
@@ -44,7 +47,7 @@ public class DatabaseConnection {
         return loadMySqlDriver().connect(url, props);
     }
 
-    private static Driver loadMySqlDriver() throws SQLException {
+    private Driver loadMySqlDriver() throws SQLException {
         if (cachedDriver != null) {
             return cachedDriver;
         }
@@ -58,9 +61,8 @@ public class DatabaseConnection {
         try {
             Path jarPath = findMySqlJar();
             URLClassLoader loader = new URLClassLoader(
-                new URL[]{jarPath.toUri().toURL()},
-                DatabaseConnection.class.getClassLoader()
-            );
+                    new URL[] { jarPath.toUri().toURL() },
+                    DatabaseConnection.class.getClassLoader());
             Class<?> driverClass = Class.forName("com.mysql.cj.jdbc.Driver", true, loader);
             cachedDriver = (Driver) driverClass.getDeclaredConstructor().newInstance();
             return cachedDriver;
@@ -69,70 +71,22 @@ public class DatabaseConnection {
         }
     }
 
-    private static Path findMySqlJar() throws IOException {
-        if (!Files.isDirectory(LIB_DIR)) {
+    private Path findMySqlJar() throws IOException {
+        if (!Files.isDirectory(libDir)) {
             throw new IOException("Folder 'lib' tidak ditemukan.");
         }
-        try (Stream<Path> files = Files.list(LIB_DIR)) {
+        try (Stream<Path> files = Files.list(libDir)) {
             return files
-                .filter(p -> p.getFileName().toString().startsWith("mysql-connector-")
-                          && p.getFileName().toString().endsWith(".jar"))
-                .findFirst()
-                .orElseThrow(() -> new IOException("File mysql-connector-*.jar tidak ditemukan di folder lib/"));
+                    .filter(p -> p.getFileName().toString().startsWith("mysql-connector-")
+                            && p.getFileName().toString().endsWith(".jar"))
+                    .findFirst()
+                    .orElseThrow(() -> new IOException("File mysql-connector-*.jar tidak ditemukan di folder lib/"));
         }
-    }
-
-    private static Map<String, String> loadEnv() {
-        if (envCache != null) {
-            return envCache;
-        }
-        if (!Files.exists(ENV_PATH)) {
-            throw new IllegalStateException(
-                    "File .env tidak ditemukan. Salin .env.example menjadi .env terlebih dahulu.");
-        }
-
-        Map<String, String> values = new HashMap<>();
-        try {
-            for (String rawLine : Files.readAllLines(ENV_PATH)) {
-                String line = rawLine.trim();
-                if (line.isEmpty() || line.startsWith("#")) {
-                    continue;
-                }
-                int eq = line.indexOf('=');
-                if (eq <= 0) {
-                    continue;
-                }
-                String key = line.substring(0, eq).trim();
-                String val = stripQuotes(line.substring(eq + 1).trim());
-                values.put(key, val);
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("Gagal membaca file .env: " + e.getMessage(), e);
-        }
-
-        envCache = values;
-        return envCache;
-    }
-
-    private static String requireEnv(Map<String, String> env, String key) {
-        String value = env.get(key);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Konfigurasi '" + key + "' belum diisi di file .env");
-        }
-        return value;
-    }
-
-    private static String stripQuotes(String value) {
-        if (value.length() >= 2 &&
-                ((value.startsWith("\"") && value.endsWith("\"")) ||
-                        (value.startsWith("'") && value.endsWith("'")))) {
-            return value.substring(1, value.length() - 1);
-        }
-        return value;
     }
 
     public static void main(String[] args) {
-        try (Connection conn = getConnection()) {
+        ConnectionProvider provider = new DatabaseConnection();
+        try (Connection conn = provider.getConnection()) {
             System.out.println("Koneksi berhasil ke database: " + conn.getCatalog());
         } catch (Exception e) {
             System.err.println("Koneksi gagal: " + e.getMessage());
