@@ -20,12 +20,14 @@ public class MainFrame extends JFrame {
     private final MenuPanel menuPanel;
     private final MejaPanel mejaPanel;
     private final PembeliPanel pembeliPanel;
+    private final Transaksi transaksiPanel;
     private final DetailTransaksi detailTransaksiPanel;
     private final FramePembayaran pembayaranFrame;
     private final FrameUserLog userLogFrame;
     private final JComponent pembayaranPanel;
     private final JComponent userLogPanel;
     private final JButton[] navButtons;
+    private JButton pembayaranNavButton;
 
     public MainFrame() {
         setTitle("Artisantz POS");
@@ -45,8 +47,9 @@ public class MainFrame extends JFrame {
         JButton menuNavButton = createNavButton("Daftar Menu");
         JButton mejaNavButton = createNavButton("Meja");
         JButton pembeliNavButton = createNavButton("Pembeli");
+        JButton transaksiNavButton = createNavButton("Transaksi Baru");
         JButton detailTransaksiNavButton = createNavButton("Detail Transaksi");
-        JButton pembayaranNavButton = createNavButton("Pembayaran");
+        pembayaranNavButton = createNavButton("Pembayaran");
         JButton userLogNavButton = createNavButton("User & Log");
 
         navButtons = new JButton[] {
@@ -54,6 +57,7 @@ public class MainFrame extends JFrame {
                 menuNavButton,
                 mejaNavButton,
                 pembeliNavButton,
+                transaksiNavButton,
                 detailTransaksiNavButton,
                 pembayaranNavButton,
                 userLogNavButton
@@ -72,11 +76,17 @@ public class MainFrame extends JFrame {
         menuPanel = new MenuPanel();
         mejaPanel = new MejaPanel();
         pembeliPanel = new PembeliPanel();
+        transaksiPanel = new Transaksi();
         detailTransaksiPanel = new DetailTransaksi();
         pembayaranFrame = new FramePembayaran();
         pembayaranPanel = extractContent(pembayaranFrame);
         userLogFrame = new FrameUserLog();
         userLogPanel = extractContent(userLogFrame);
+        transaksiPanel.setOnConfirmed(() -> {
+            pembayaranFrame.loadData();
+            userLogFrame.loadData();
+            showPage(pembayaranPanel, pembayaranNavButton);
+        });
 
         // JSplitPane memisahkan sidebar kiri dan konten kanan (murni javax.swing)
         splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, categoryPanel);
@@ -97,6 +107,10 @@ public class MainFrame extends JFrame {
         });
         pembeliNavButton.addActionListener(e -> {
             showPage(pembeliPanel, pembeliNavButton);
+        });
+        transaksiNavButton.addActionListener(e -> {
+            transaksiPanel.loadData();
+            showPage(transaksiPanel, transaksiNavButton);
         });
         detailTransaksiNavButton.addActionListener(e -> {
             detailTransaksiPanel.loadData();
