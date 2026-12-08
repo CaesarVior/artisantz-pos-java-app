@@ -20,6 +20,7 @@ public class MainFrame extends JFrame {
     private final MenuPanel menuPanel;
     private final MejaPanel mejaPanel;
     private final PembeliPanel pembeliPanel;
+    private final DetailTransaksi detailTransaksiPanel;
     private final FramePembayaran pembayaranFrame;
     private final JComponent pembayaranPanel;
     private final JComponent userLogPanel;
@@ -43,6 +44,7 @@ public class MainFrame extends JFrame {
         JButton menuNavButton = createNavButton("Daftar Menu");
         JButton mejaNavButton = createNavButton("Meja");
         JButton pembeliNavButton = createNavButton("Pembeli");
+        JButton detailTransaksiNavButton = createNavButton("Detail Transaksi");
         JButton pembayaranNavButton = createNavButton("Pembayaran");
         JButton userLogNavButton = createNavButton("User & Log");
 
@@ -51,6 +53,7 @@ public class MainFrame extends JFrame {
                 menuNavButton,
                 mejaNavButton,
                 pembeliNavButton,
+                detailTransaksiNavButton,
                 pembayaranNavButton,
                 userLogNavButton
         };
@@ -68,6 +71,7 @@ public class MainFrame extends JFrame {
         menuPanel = new MenuPanel();
         mejaPanel = new MejaPanel();
         pembeliPanel = new PembeliPanel();
+        detailTransaksiPanel = new DetailTransaksi();
         pembayaranFrame = new FramePembayaran();
         pembayaranPanel = extractContent(pembayaranFrame);
         userLogPanel = extractContent(new FrameUserLog());
@@ -91,6 +95,10 @@ public class MainFrame extends JFrame {
         });
         pembeliNavButton.addActionListener(e -> {
             showPage(pembeliPanel, pembeliNavButton);
+        });
+        detailTransaksiNavButton.addActionListener(e -> {
+            detailTransaksiPanel.loadData();
+            showPage(detailTransaksiPanel, detailTransaksiNavButton);
         });
         pembayaranNavButton.addActionListener(e -> {
             pembayaranFrame.loadData();
