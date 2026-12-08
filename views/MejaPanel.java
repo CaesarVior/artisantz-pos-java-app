@@ -1,14 +1,12 @@
 package views;
 
-import config.DatabaseConnection;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -17,17 +15,21 @@ import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
+import model.Meja;
+import repository.CrudRepository;
 
-public class MejaPanel extends JPanel {
+public class MejaPanel extends JPanel implements NavigablePage {
 
     private static final int ACTION_COLUMN = 4;
     private static final String[] STATUS_OPTIONS = { "tersedia", "terisi", "reserved" };
 
+    private final CrudRepository<Meja> repository;
     private final DefaultTableModel tableModel;
-    private final JTable table;
     private final JTextField searchField;
 
-    public MejaPanel() {
+    public MejaPanel(CrudRepository<Meja> repository) {
+        this.repository = repository;
+
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
 
@@ -69,7 +71,7 @@ public class MejaPanel extends JPanel {
                 return column == ACTION_COLUMN;
             }
         };
-        table = new JTable(tableModel);
+        JTable table = new JTable(tableModel);
         table.setRowHeight(34);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         ActionCellSupport.install(table, ACTION_COLUMN, this::showEditDialog, this::deleteRow);
@@ -82,49 +84,35 @@ public class MejaPanel extends JPanel {
         add(toolbarPanel);
         add(Box.createVerticalStrut(10));
         add(scrollPane);
-
-        loadMeja("");
     }
 
-    public void loadMeja() {
+    @Override
+    public String getTitle() {
+        return "Meja";
+    }
+
+    @Override
+    public JComponent getView() {
+        return this;
+    }
+
+    @Override
+    public void refresh() {
         loadMeja(searchField.getText());
     }
 
     private void loadMeja(String keyword) {
-        String trimmed = keyword == null ? "" : keyword.trim();
-        boolean hasKeyword = !trimmed.isEmpty();
-        String sql = hasKeyword
-                ? "SELECT id_meja, kode_meja, status, updated_at FROM meja "
-                  + "WHERE kode_meja LIKE ? OR status LIKE ? OR CAST(id_meja AS CHAR) LIKE ? "
-                  + "ORDER BY id_meja"
-                : "SELECT id_meja, kode_meja, status, updated_at FROM meja ORDER BY id_meja";
-
         tableModel.setRowCount(0);
         try {
-            Meja.createTableIfNotExists();
-        } catch (Exception e) {
-            showError("Gagal memuat data meja: " + e.getMessage());
-            return;
-        }
-
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            if (hasKeyword) {
-                String pattern = "%" + trimmed + "%";
-                stmt.setString(1, pattern);
-                stmt.setString(2, pattern);
-                stmt.setString(3, pattern);
-            }
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    tableModel.addRow(new Object[] {
-                            rs.getLong("id_meja"),
-                            rs.getString("kode_meja"),
-                            rs.getString("status"),
-                            rs.getTimestamp("updated_at"),
-                            ""
-                    });
-                }
+            List<Meja> items = repository.search(keyword);
+            for (Meja meja : items) {
+                tableModel.addRow(new Object[] {
+                        meja.idMeja(),
+                        meja.kodeMeja(),
+                        meja.status(),
+                        meja.updatedAt(),
+                        ""
+                });
             }
         } catch (Exception e) {
             showError("Gagal memuat data meja: " + e.getMessage());
@@ -134,10 +122,9 @@ public class MejaPanel extends JPanel {
     private void showAddDialog() {
         JTextField kodeField = new JTextField(20);
         JComboBox<String> statusBox = new JComboBox<>(STATUS_OPTIONS);
-        JPanel form = buildForm(kodeField, statusBox);
 
         int result = JOptionPane.showConfirmDialog(
-                this, form, "Tambah Meja",
+                this, buildForm(kodeField, statusBox), "Tambah Meja",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result != JOptionPane.OK_OPTION) {
             return;
@@ -150,13 +137,9 @@ public class MejaPanel extends JPanel {
             return;
         }
 
-        String sql = "INSERT INTO meja (kode_meja, status) VALUES (?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, kode);
-            stmt.setString(2, status);
-            stmt.executeUpdate();
-            loadMeja();
+        try {
+            repository.insert(new Meja(0, kode, status, null));
+            refresh();
         } catch (Exception e) {
             showError("Gagal menambah meja: " + e.getMessage());
         }
@@ -174,10 +157,9 @@ public class MejaPanel extends JPanel {
         JTextField kodeField = new JTextField(currentKode, 20);
         JComboBox<String> statusBox = new JComboBox<>(STATUS_OPTIONS);
         statusBox.setSelectedItem(currentStatus);
-        JPanel form = buildForm(kodeField, statusBox);
 
         int result = JOptionPane.showConfirmDialog(
-                this, form, "Edit Meja",
+                this, buildForm(kodeField, statusBox), "Edit Meja",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result != JOptionPane.OK_OPTION) {
             return;
@@ -190,15 +172,9 @@ public class MejaPanel extends JPanel {
             return;
         }
 
-        String sql = "UPDATE meja SET kode_meja = ?, status = ?, updated_at = CURRENT_TIMESTAMP "
-                + "WHERE id_meja = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, kode);
-            stmt.setString(2, status);
-            stmt.setLong(3, id);
-            stmt.executeUpdate();
-            loadMeja();
+        try {
+            repository.update(new Meja(id, kode, status, null));
+            refresh();
         } catch (Exception e) {
             showError("Gagal mengubah meja: " + e.getMessage());
         }
@@ -211,6 +187,7 @@ public class MejaPanel extends JPanel {
 
         long id = (long) tableModel.getValueAt(row, 0);
         String kode = (String) tableModel.getValueAt(row, 1);
+
         int confirm = JOptionPane.showConfirmDialog(
                 this,
                 "Hapus meja \"" + kode + "\"?",
@@ -220,12 +197,9 @@ public class MejaPanel extends JPanel {
             return;
         }
 
-        String sql = "DELETE FROM meja WHERE id_meja = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, id);
-            stmt.executeUpdate();
-            loadMeja();
+        try {
+            repository.delete(id);
+            refresh();
         } catch (Exception e) {
             showError("Gagal menghapus meja: " + e.getMessage());
         }

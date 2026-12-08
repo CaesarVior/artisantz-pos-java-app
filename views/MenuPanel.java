@@ -1,12 +1,6 @@
 package views;
 
-import config.DatabaseConnection;
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.Types;
-import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -22,32 +16,31 @@ import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
+import model.KategoriMenu;
+import model.MenuItem;
+import repository.CrudRepository;
+import repository.ReadRepository;
 
-public class MenuPanel extends JPanel {
+public class MenuPanel extends JPanel implements NavigablePage {
 
     private static final int ACTION_COLUMN = 7;
     private static final String[] STATUS_OPTIONS = { "aktif", "nonaktif" };
 
+    private final CrudRepository<MenuItem> menuRepository;
+    private final ReadRepository<KategoriMenu> kategoriRepository;
     private final DefaultTableModel tableModel;
-    private final JTable table;
     private final JTextField searchField;
 
-    private record CategoryItem(long id, String name) {
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
+    public MenuPanel(CrudRepository<MenuItem> menuRepository, ReadRepository<KategoriMenu> kategoriRepository) {
+        this.menuRepository = menuRepository;
+        this.kategoriRepository = kategoriRepository;
 
-    public MenuPanel() {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
 
-        // Judul di luar border tabel
         JLabel titleLabel = new JLabel("Daftar Menu");
         titleLabel.setAlignmentX(LEFT_ALIGNMENT);
 
-        // Baris pencarian + tombol Tambah
         JPanel toolbarPanel = new JPanel();
         toolbarPanel.setLayout(new BoxLayout(toolbarPanel, BoxLayout.X_AXIS));
         toolbarPanel.setAlignmentX(LEFT_ALIGNMENT);
@@ -76,7 +69,6 @@ public class MenuPanel extends JPanel {
         toolbarPanel.add(Box.createHorizontalGlue());
         toolbarPanel.add(addButton);
 
-        // Tabel Menu dengan kolom Aksi
         String[] columns = { "ID", "Nama Menu", "Kategori", "Harga", "Status", "Varian", "Deskripsi", "Aksi" };
         tableModel = new DefaultTableModel(columns, 0) {
             @Override
@@ -84,7 +76,7 @@ public class MenuPanel extends JPanel {
                 return column == ACTION_COLUMN;
             }
         };
-        table = new JTable(tableModel);
+        JTable table = new JTable(tableModel);
         table.setRowHeight(34);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         ActionCellSupport.install(table, ACTION_COLUMN, this::showEditDialog, this::deleteRow);
@@ -97,89 +89,48 @@ public class MenuPanel extends JPanel {
         add(toolbarPanel);
         add(Box.createVerticalStrut(10));
         add(scrollPane);
-
-        loadData();
     }
 
-    public void loadData() {
+    @Override
+    public String getTitle() {
+        return "Daftar Menu";
+    }
+
+    @Override
+    public JComponent getView() {
+        return this;
+    }
+
+    @Override
+    public void refresh() {
         loadData(searchField.getText());
     }
 
     private void loadData(String keyword) {
-        String trimmed = keyword == null ? "" : keyword.trim();
-        boolean hasKeyword = !trimmed.isEmpty();
-
-        String sql = hasKeyword
-                ? """
-                  SELECT m.id_menu, m.nama_menu, COALESCE(k.nama_kategori, '-') AS nama_kategori,
-                         m.harga, m.status, COALESCE(m.varian, '') AS varian, COALESCE(m.deskripsi, '') AS deskripsi
-                  FROM menu m
-                  LEFT JOIN kategori_menu k ON m.id_kategori = k.id_kategori
-                  WHERE m.nama_menu LIKE ?
-                     OR COALESCE(k.nama_kategori, '') LIKE ?
-                     OR m.status LIKE ?
-                     OR COALESCE(m.varian, '') LIKE ?
-                     OR COALESCE(m.deskripsi, '') LIKE ?
-                  ORDER BY m.id_menu
-                  """
-                : """
-                  SELECT m.id_menu, m.nama_menu, COALESCE(k.nama_kategori, '-') AS nama_kategori,
-                         m.harga, m.status, COALESCE(m.varian, '') AS varian, COALESCE(m.deskripsi, '') AS deskripsi
-                  FROM menu m
-                  LEFT JOIN kategori_menu k ON m.id_kategori = k.id_kategori
-                  ORDER BY m.id_menu
-                  """;
-
         tableModel.setRowCount(0);
-
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            if (hasKeyword) {
-                String pattern = "%" + trimmed + "%";
-                stmt.setString(1, pattern);
-                stmt.setString(2, pattern);
-                stmt.setString(3, pattern);
-                stmt.setString(4, pattern);
-                stmt.setString(5, pattern);
-            }
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    tableModel.addRow(new Object[] {
-                            rs.getLong("id_menu"),
-                            rs.getString("nama_menu"),
-                            rs.getString("nama_kategori"),
-                            rs.getBigDecimal("harga"),
-                            rs.getString("status"),
-                            rs.getString("varian"),
-                            rs.getString("deskripsi"),
-                            ""
-                    });
-                }
+        try {
+            List<MenuItem> items = menuRepository.search(keyword);
+            for (MenuItem item : items) {
+                tableModel.addRow(new Object[] {
+                        item.id(),
+                        item.namaMenu(),
+                        item.namaKategori(),
+                        item.harga(),
+                        item.status(),
+                        item.varian(),
+                        item.deskripsi(),
+                        ""
+                });
             }
         } catch (Exception e) {
             showError("Gagal memuat data menu: " + e.getMessage());
         }
     }
 
-    private List<CategoryItem> fetchCategories() throws Exception {
-        List<CategoryItem> list = new ArrayList<>();
-        String sql = "SELECT id_kategori, nama_kategori FROM kategori_menu ORDER BY nama_kategori";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql);
-                ResultSet rs = stmt.executeQuery()) {
-            while (rs.next()) {
-                list.add(new CategoryItem(rs.getLong("id_kategori"), rs.getString("nama_kategori")));
-            }
-        }
-        return list;
-    }
-
     private void showAddDialog() {
-        List<CategoryItem> categories;
+        List<KategoriMenu> categories;
         try {
-            categories = fetchCategories();
+            categories = kategoriRepository.findAll();
         } catch (Exception e) {
             showError("Gagal memuat daftar kategori: " + e.getMessage());
             return;
@@ -191,45 +142,31 @@ public class MenuPanel extends JPanel {
         }
 
         JTextField nameField = new JTextField(20);
-        JComboBox<CategoryItem> categoryBox = new JComboBox<>(categories.toArray(new CategoryItem[0]));
+        JComboBox<KategoriMenu> categoryBox = new JComboBox<>(categories.toArray(new KategoriMenu[0]));
         JTextField priceField = new JTextField(20);
         JComboBox<String> statusBox = new JComboBox<>(STATUS_OPTIONS);
         JTextField varianField = new JTextField(20);
         JTextField deskripsiField = new JTextField(20);
 
-        JPanel form = buildForm(nameField, categoryBox, priceField, statusBox, varianField, deskripsiField);
-
         int result = JOptionPane.showConfirmDialog(
-                this, form, "Tambah Menu",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+                this,
+                buildForm(nameField, categoryBox, priceField, statusBox, varianField, deskripsiField),
+                "Tambah Menu",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE);
 
         if (result != JOptionPane.OK_OPTION) {
             return;
         }
 
-        String name = nameField.getText().trim();
-        BigDecimal price = parsePrice(priceField.getText());
-        CategoryItem category = (CategoryItem) categoryBox.getSelectedItem();
-        String status = (String) statusBox.getSelectedItem();
-        String varian = varianField.getText().trim();
-        String deskripsi = deskripsiField.getText().trim();
-
-        if (name.isEmpty() || price == null || category == null) {
-            showError("Pastikan nama menu dan harga (angka >= 0) terisi dengan benar.");
+        MenuItem menu = buildMenuFromForm(0, nameField, categoryBox, priceField, statusBox, varianField, deskripsiField);
+        if (menu == null) {
             return;
         }
 
-        String sql = "INSERT INTO menu (nama_menu, id_kategori, harga, status, varian, deskripsi) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, name);
-            stmt.setLong(2, category.id());
-            stmt.setBigDecimal(3, price);
-            stmt.setString(4, status);
-            setNullableString(stmt, 5, varian);
-            setNullableString(stmt, 6, deskripsi);
-            stmt.executeUpdate();
-            loadData();
+        try {
+            menuRepository.insert(menu);
+            refresh();
         } catch (Exception e) {
             showError("Gagal menambah menu: " + e.getMessage());
         }
@@ -240,9 +177,9 @@ public class MenuPanel extends JPanel {
             return;
         }
 
-        List<CategoryItem> categories;
+        List<KategoriMenu> categories;
         try {
-            categories = fetchCategories();
+            categories = kategoriRepository.findAll();
         } catch (Exception e) {
             showError("Gagal memuat daftar kategori: " + e.getMessage());
             return;
@@ -257,9 +194,9 @@ public class MenuPanel extends JPanel {
         String currentDeskripsi = (String) tableModel.getValueAt(row, 6);
 
         JTextField nameField = new JTextField(currentName, 20);
-        JComboBox<CategoryItem> categoryBox = new JComboBox<>(categories.toArray(new CategoryItem[0]));
-        for (CategoryItem item : categories) {
-            if (item.name().equals(currentCategory)) {
+        JComboBox<KategoriMenu> categoryBox = new JComboBox<>(categories.toArray(new KategoriMenu[0]));
+        for (KategoriMenu item : categories) {
+            if (item.namaKategori().equals(currentCategory)) {
                 categoryBox.setSelectedItem(item);
                 break;
             }
@@ -270,40 +207,25 @@ public class MenuPanel extends JPanel {
         JTextField varianField = new JTextField(currentVarian, 20);
         JTextField deskripsiField = new JTextField(currentDeskripsi, 20);
 
-        JPanel form = buildForm(nameField, categoryBox, priceField, statusBox, varianField, deskripsiField);
-
         int result = JOptionPane.showConfirmDialog(
-                this, form, "Edit Menu",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+                this,
+                buildForm(nameField, categoryBox, priceField, statusBox, varianField, deskripsiField),
+                "Edit Menu",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE);
 
         if (result != JOptionPane.OK_OPTION) {
             return;
         }
 
-        String name = nameField.getText().trim();
-        BigDecimal price = parsePrice(priceField.getText());
-        CategoryItem category = (CategoryItem) categoryBox.getSelectedItem();
-        String status = (String) statusBox.getSelectedItem();
-        String varian = varianField.getText().trim();
-        String deskripsi = deskripsiField.getText().trim();
-
-        if (name.isEmpty() || price == null || category == null) {
-            showError("Pastikan nama menu dan harga (angka >= 0) terisi dengan benar.");
+        MenuItem menu = buildMenuFromForm(id, nameField, categoryBox, priceField, statusBox, varianField, deskripsiField);
+        if (menu == null) {
             return;
         }
 
-        String sql = "UPDATE menu SET nama_menu = ?, id_kategori = ?, harga = ?, status = ?, varian = ?, deskripsi = ? WHERE id_menu = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, name);
-            stmt.setLong(2, category.id());
-            stmt.setBigDecimal(3, price);
-            stmt.setString(4, status);
-            setNullableString(stmt, 5, varian);
-            setNullableString(stmt, 6, deskripsi);
-            stmt.setLong(7, id);
-            stmt.executeUpdate();
-            loadData();
+        try {
+            menuRepository.update(menu);
+            refresh();
         } catch (Exception e) {
             showError("Gagal mengubah menu: " + e.getMessage());
         }
@@ -327,20 +249,41 @@ public class MenuPanel extends JPanel {
             return;
         }
 
-        String sql = "DELETE FROM menu WHERE id_menu = ?";
-        try (Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, id);
-            stmt.executeUpdate();
-            loadData();
+        try {
+            menuRepository.delete(id);
+            refresh();
         } catch (Exception e) {
             showError("Gagal menghapus menu: " + e.getMessage());
         }
     }
 
+    private MenuItem buildMenuFromForm(
+            long id,
+            JTextField nameField,
+            JComboBox<KategoriMenu> categoryBox,
+            JTextField priceField,
+            JComboBox<String> statusBox,
+            JTextField varianField,
+            JTextField deskripsiField) {
+
+        String name = nameField.getText().trim();
+        BigDecimal price = parsePrice(priceField.getText());
+        KategoriMenu category = (KategoriMenu) categoryBox.getSelectedItem();
+        String status = (String) statusBox.getSelectedItem();
+        String varian = varianField.getText().trim();
+        String deskripsi = deskripsiField.getText().trim();
+
+        if (name.isEmpty() || price == null || category == null) {
+            showError("Pastikan nama menu dan harga (angka >= 0) terisi dengan benar.");
+            return null;
+        }
+
+        return new MenuItem(id, name, category.id(), category.namaKategori(), price, status, varian, deskripsi);
+    }
+
     private JPanel buildForm(
             JTextField nameField,
-            JComboBox<CategoryItem> categoryBox,
+            JComboBox<KategoriMenu> categoryBox,
             JTextField priceField,
             JComboBox<String> statusBox,
             JTextField varianField,
@@ -368,14 +311,6 @@ public class MenuPanel extends JPanel {
         form.add(Box.createVerticalStrut(4));
         form.add(field);
         form.add(Box.createVerticalStrut(8));
-    }
-
-    private void setNullableString(PreparedStatement stmt, int index, String value) throws Exception {
-        if (value == null || value.isEmpty()) {
-            stmt.setNull(index, Types.VARCHAR);
-        } else {
-            stmt.setString(index, value);
-        }
     }
 
     private BigDecimal parsePrice(String raw) {
