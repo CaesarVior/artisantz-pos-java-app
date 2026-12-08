@@ -21,6 +21,7 @@ public class MainFrame extends JFrame {
     private final MejaPanel mejaPanel;
     private final PembeliPanel pembeliPanel;
     private final FramePembayaran pembayaranFrame;
+    private final FrameUserLog userLogFrame;
     private final JComponent pembayaranPanel;
     private final JComponent userLogPanel;
     private final JButton[] navButtons;
@@ -70,7 +71,8 @@ public class MainFrame extends JFrame {
         pembeliPanel = new PembeliPanel();
         pembayaranFrame = new FramePembayaran();
         pembayaranPanel = extractContent(pembayaranFrame);
-        userLogPanel = extractContent(new FrameUserLog());
+        userLogFrame = new FrameUserLog();
+        userLogPanel = extractContent(userLogFrame);
 
         // JSplitPane memisahkan sidebar kiri dan konten kanan (murni javax.swing)
         splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, categoryPanel);
@@ -96,7 +98,10 @@ public class MainFrame extends JFrame {
             pembayaranFrame.loadData();
             showPage(pembayaranPanel, pembayaranNavButton);
         });
-        userLogNavButton.addActionListener(e -> showPage(userLogPanel, userLogNavButton));
+        userLogNavButton.addActionListener(e -> {
+            userLogFrame.loadData();
+            showPage(userLogPanel, userLogNavButton);
+        });
 
         setContentPane(splitPane);
         showPage(categoryPanel, categoryNavButton);
