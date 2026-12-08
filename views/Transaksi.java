@@ -14,6 +14,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -374,9 +377,11 @@ public class Transaksi extends JPanel {
 
                 TableItem table = (TableItem) tableBox.getSelectedItem();
                 long transactionId;
+                String transactionStatus = resolveAllowedStatus(
+                        conn, "transaksi", "status", "lunas");
                 try (PreparedStatement stmt = conn.prepareStatement(
                         "INSERT INTO transaksi (id_pembeli, id_meja, status, total) "
-                                + "VALUES (?, ?, 'lunas', ?)",
+                                + "VALUES (?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     if (customerId == null) {
                         stmt.setNull(1, java.sql.Types.BIGINT);
@@ -384,7 +389,8 @@ public class Transaksi extends JPanel {
                         stmt.setLong(1, customerId);
                     }
                     stmt.setLong(2, table.id);
-                    stmt.setBigDecimal(3, total);
+                    stmt.setString(3, transactionStatus);
+                    stmt.setBigDecimal(4, total);
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
                         if (!rs.next()) {
@@ -415,25 +421,31 @@ public class Transaksi extends JPanel {
 
                 if ("Tunai".equals(paymentType)) {
                     BigDecimal cash = new BigDecimal(cashField.getText().trim());
+                    String paymentStatus = resolveAllowedStatus(
+                            conn, "pembayaran_tunai", "status_pembayaran", "lunas");
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_tunai "
                                     + "(id_transaksi, nominal, cash_received, status_pembayaran) "
-                                    + "VALUES (?, ?, ?, 'lunas')")) {
+                                    + "VALUES (?, ?, ?, ?)")) {
                         stmt.setLong(1, transactionId);
                         stmt.setBigDecimal(2, total);
                         stmt.setBigDecimal(3, cash);
+                        stmt.setString(4, paymentStatus);
                         stmt.executeUpdate();
                     }
                 } else {
                     String reference = referenceField.getText().trim();
+                    String paymentStatus = resolveAllowedStatus(
+                            conn, "pembayaran_digital", "status_pembayaran", "lunas");
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_digital "
                                     + "(id_transaksi, metode_digital, no_referensi, nominal, status_pembayaran) "
-                                    + "VALUES (?, ?, ?, ?, 'lunas')")) {
+                                    + "VALUES (?, ?, ?, ?, ?)")) {
                         stmt.setLong(1, transactionId);
                         stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
                         stmt.setString(3, reference.isEmpty() ? null : reference);
                         stmt.setBigDecimal(4, total);
+                        stmt.setString(5, paymentStatus);
                         stmt.executeUpdate();
                     }
                 }
@@ -463,6 +475,98 @@ public class Transaksi extends JPanel {
             } finally {
                 conn.setAutoCommit(true);
             }
+        }
+    }
+
+    private String resolveAllowedStatus(
+            Connection conn,
+            String tableName,
+            String columnName,
+            String preferred) throws SQLException {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>();
+        String defaultValue = null;
+
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT COLUMN_TYPE, COLUMN_DEFAULT "
+                        + "FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND TABLE_NAME = ? AND COLUMN_NAME = ?")) {
+            stmt.setString(1, tableName);
+            stmt.setString(2, columnName);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    String columnType = rs.getString("COLUMN_TYPE");
+                    defaultValue = rs.getString("COLUMN_DEFAULT");
+                    collectQuotedValues(columnType, allowed);
+                }
+            }
+        }
+
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT cc.CHECK_CLAUSE "
+                        + "FROM information_schema.TABLE_CONSTRAINTS tc "
+                        + "JOIN information_schema.CHECK_CONSTRAINTS cc "
+                        + "ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA "
+                        + "AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME "
+                        + "WHERE tc.TABLE_SCHEMA = DATABASE() "
+                        + "AND tc.TABLE_NAME = ? "
+                        + "AND tc.CONSTRAINT_TYPE = 'CHECK' "
+                        + "AND cc.CHECK_CLAUSE LIKE ?")) {
+            stmt.setString(1, tableName);
+            stmt.setString(2, "%`" + columnName + "`%");
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    collectQuotedValues(rs.getString("CHECK_CLAUSE"), allowed);
+                }
+            }
+        } catch (SQLException ignored) {
+            // Older MySQL/MariaDB versions do not expose CHECK_CONSTRAINTS.
+        }
+
+        if (defaultValue != null) {
+            String normalizedDefault = defaultValue.replace("'", "").trim();
+            if (!normalizedDefault.isEmpty()) {
+                allowed.add(normalizedDefault);
+            }
+        }
+
+        String[] priorities = tableName.contains("transaksi")
+                ? new String[] {
+                        "lunas", "dibayar", "paid", "completed", "selesai",
+                        "berhasil", "sukses", "pending", "diproses", "baru", "menunggu"
+                }
+                : new String[] {
+                        "lunas", "dibayar", "paid", "completed", "selesai",
+                        "berhasil", "sukses", "pending"
+                };
+
+        for (String candidate : priorities) {
+            for (String value : allowed) {
+                if (value.equalsIgnoreCase(candidate)) {
+                    return value;
+                }
+            }
+        }
+
+        if (!allowed.isEmpty()) {
+            return allowed.iterator().next();
+        }
+        if (defaultValue != null) {
+            String normalizedDefault = defaultValue.replace("'", "").trim();
+            if (!normalizedDefault.isEmpty()) {
+                return normalizedDefault;
+            }
+        }
+        return preferred;
+    }
+
+    private static void collectQuotedValues(String text, LinkedHashSet<String> values) {
+        if (text == null) {
+            return;
+        }
+        Matcher matcher = Pattern.compile("'([^']*)'").matcher(text);
+        while (matcher.find()) {
+            values.add(matcher.group(1).replace("''", "'"));
         }
     }
 
