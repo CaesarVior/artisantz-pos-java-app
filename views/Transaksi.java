@@ -1,7 +1,10 @@
 package views;
 
 import config.ConnectionProvider;
+<<<<<<< Updated upstream
 import config.DatabaseConnection;
+=======
+>>>>>>> Stashed changes
 
 import java.awt.BorderLayout;
 import java.awt.GridBagConstraints;
@@ -17,6 +20,7 @@ import java.sql.Statement;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -49,6 +53,7 @@ public class Transaksi extends JPanel implements NavigablePage {
         }
     }
 
+    private final ConnectionProvider connectionProvider;
     private final JComboBox<CustomerItem> customerBox;
     private final JTextField customerNameField;
     private final JTextField customerPhoneField;
@@ -66,10 +71,13 @@ public class Transaksi extends JPanel implements NavigablePage {
     private final ConnectionProvider connectionProvider;
     private Runnable onConfirmed = () -> {};
 
+<<<<<<< Updated upstream
     public Transaksi() {
         this(new DatabaseConnection());
     }
 
+=======
+>>>>>>> Stashed changes
     public Transaksi(ConnectionProvider connectionProvider) {
         super(new BorderLayout(12, 12));
         this.connectionProvider = connectionProvider;
@@ -153,6 +161,21 @@ public class Transaksi extends JPanel implements NavigablePage {
         loadFormData();
         updateCustomerForm();
         updatePaymentForm();
+    }
+
+    @Override
+    public String getTitle() {
+        return "Transaksi Baru";
+    }
+
+    @Override
+    public JComponent getView() {
+        return this;
+    }
+
+    @Override
+    public void refresh() {
+        loadData();
     }
 
     public void setOnConfirmed(Runnable onConfirmed) {
@@ -387,6 +410,11 @@ public class Transaksi extends JPanel implements NavigablePage {
 
     private long saveTransaction(Long existingCustomerId, BigDecimal total, String paymentType)
             throws SQLException {
+<<<<<<< Updated upstream
+=======
+        createTransactionTables();
+
+>>>>>>> Stashed changes
         try (Connection conn = connectionProvider.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -509,6 +537,72 @@ public class Transaksi extends JPanel implements NavigablePage {
         }
     }
 
+<<<<<<< Updated upstream
+=======
+    private void createTransactionTables() throws SQLException {
+        List<String> statements = new ArrayList<>();
+        statements.add("""
+                CREATE TABLE IF NOT EXISTS transaksi (
+                    id_transaksi INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    id_pembeli INT NULL,
+                    id_meja INT NULL,
+                    waktu_transaksi TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    status VARCHAR(20) NOT NULL DEFAULT 'lunas',
+                    total DECIMAL(12,2) NOT NULL DEFAULT 0
+                ) ENGINE=InnoDB
+                """);
+        statements.add("""
+                CREATE TABLE IF NOT EXISTS detail_transaksi (
+                    id_detail INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    id_transaksi INT NOT NULL,
+                    id_menu INT NOT NULL,
+                    qty INT NOT NULL,
+                    harga_satuan DECIMAL(12,2) NOT NULL,
+                    subtotal DECIMAL(12,2) NOT NULL
+                ) ENGINE=InnoDB
+                """);
+        statements.add("""
+                CREATE TABLE IF NOT EXISTS pembayaran_tunai (
+                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    id_transaksi INT NOT NULL,
+                    nominal DECIMAL(12,2) NOT NULL,
+                    cash_received DECIMAL(12,2) NOT NULL,
+                    status_pembayaran VARCHAR(20) NOT NULL,
+                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    paid_by INT NULL
+                ) ENGINE=InnoDB
+                """);
+        statements.add("""
+                CREATE TABLE IF NOT EXISTS pembayaran_digital (
+                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    id_transaksi INT NOT NULL,
+                    metode_digital VARCHAR(30) NOT NULL,
+                    no_referensi VARCHAR(100) NULL,
+                    nominal DECIMAL(12,2) NOT NULL,
+                    status_pembayaran VARCHAR(20) NOT NULL,
+                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    paid_by INT NULL
+                ) ENGINE=InnoDB
+                """);
+        statements.add("""
+                CREATE TABLE IF NOT EXISTS transaksi_log (
+                    id_log INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    waktu TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    nama_user VARCHAR(100) NOT NULL,
+                    aksi VARCHAR(100) NOT NULL,
+                    keterangan TEXT NULL
+                ) ENGINE=InnoDB
+                """);
+
+        try (Connection conn = connectionProvider.getConnection();
+                Statement stmt = conn.createStatement()) {
+            for (String sql : statements) {
+                stmt.executeUpdate(sql);
+            }
+        }
+    }
+
+>>>>>>> Stashed changes
     private void clearAfterPayment() {
         cartModel.setRowCount(0);
         customerNameField.setText("");
