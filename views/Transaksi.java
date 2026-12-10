@@ -1,5 +1,6 @@
 package views;
 
+import config.ConnectionProvider;
 import config.DatabaseConnection;
 
 import java.awt.BorderLayout;
@@ -12,11 +13,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.LinkedHashSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -27,9 +23,10 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JComponent;
 import javax.swing.table.DefaultTableModel;
 
-public class Transaksi extends JPanel {
+public class Transaksi extends JPanel implements NavigablePage {
 
     private record CustomerItem(long id, String name) {
         @Override
@@ -66,10 +63,16 @@ public class Transaksi extends JPanel {
     private final DefaultTableModel cartModel;
     private final JLabel totalLabel;
     private final JButton confirmButton;
+    private final ConnectionProvider connectionProvider;
     private Runnable onConfirmed = () -> {};
 
     public Transaksi() {
+        this(new DatabaseConnection());
+    }
+
+    public Transaksi(ConnectionProvider connectionProvider) {
         super(new BorderLayout(12, 12));
+        this.connectionProvider = connectionProvider;
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
 
         JPanel formPanel = new JPanel(new GridBagLayout());
@@ -156,6 +159,21 @@ public class Transaksi extends JPanel {
         this.onConfirmed = onConfirmed == null ? () -> {} : onConfirmed;
     }
 
+    @Override
+    public String getTitle() {
+        return "Transaksi Baru";
+    }
+
+    @Override
+    public JComponent getView() {
+        return this;
+    }
+
+    @Override
+    public void refresh() {
+        loadFormData();
+    }
+
     private void addFormRow(JPanel panel, GridBagConstraints c, int row, String label, java.awt.Component component) {
         c.gridx = 0;
         c.gridy = row;
@@ -167,7 +185,7 @@ public class Transaksi extends JPanel {
     }
 
     private void loadFormData() {
-        try (Connection conn = DatabaseConnection.getConnection()) {
+        try (Connection conn = connectionProvider.getConnection()) {
             customerBox.removeAllItems();
             customerBox.addItem(new CustomerItem(0, ""));
 
@@ -321,6 +339,10 @@ public class Transaksi extends JPanel {
         }
 
         BigDecimal total = getTotal();
+        if (total.signum() <= 0) {
+            showError("Total transaksi harus lebih dari 0.");
+            return;
+        }
         String paymentType = (String) paymentBox.getSelectedItem();
         if ("Tunai".equals(paymentType)) {
             BigDecimal cash;
@@ -365,9 +387,7 @@ public class Transaksi extends JPanel {
 
     private long saveTransaction(Long existingCustomerId, BigDecimal total, String paymentType)
             throws SQLException {
-        createTransactionTables();
-
-        try (Connection conn = DatabaseConnection.getConnection()) {
+        try (Connection conn = connectionProvider.getConnection()) {
             conn.setAutoCommit(false);
             try {
                 Long customerId = existingCustomerId;
@@ -377,8 +397,6 @@ public class Transaksi extends JPanel {
 
                 TableItem table = (TableItem) tableBox.getSelectedItem();
                 long transactionId;
-                String transactionStatus = resolveAllowedStatus(
-                        conn, "transaksi", "status", "lunas");
                 try (PreparedStatement stmt = conn.prepareStatement(
                         "INSERT INTO transaksi (id_pembeli, id_meja, status, total) "
                                 + "VALUES (?, ?, ?, ?)",
@@ -389,7 +407,7 @@ public class Transaksi extends JPanel {
                         stmt.setLong(1, customerId);
                     }
                     stmt.setLong(2, table.id);
-                    stmt.setString(3, transactionStatus);
+                    stmt.setString(3, "diterima");
                     stmt.setBigDecimal(4, total);
                     stmt.executeUpdate();
                     try (ResultSet rs = stmt.getGeneratedKeys()) {
@@ -408,7 +426,7 @@ public class Transaksi extends JPanel {
 
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO detail_transaksi "
-                                    + "(id_transaksi, id_menu, qty, harga_satuan, subtotal) "
+                                    + "(id_transaksi, id_menu, jumlah, harga, subtotal) "
                                     + "VALUES (?, ?, ?, ?, ?)")) {
                         stmt.setLong(1, transactionId);
                         stmt.setLong(2, menuId);
@@ -421,31 +439,25 @@ public class Transaksi extends JPanel {
 
                 if ("Tunai".equals(paymentType)) {
                     BigDecimal cash = new BigDecimal(cashField.getText().trim());
-                    String paymentStatus = resolveAllowedStatus(
-                            conn, "pembayaran_tunai", "status_pembayaran", "lunas");
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_tunai "
                                     + "(id_transaksi, nominal, cash_received, status_pembayaran) "
-                                    + "VALUES (?, ?, ?, ?)")) {
+                                    + "VALUES (?, ?, ?, 'berhasil')")) {
                         stmt.setLong(1, transactionId);
                         stmt.setBigDecimal(2, total);
                         stmt.setBigDecimal(3, cash);
-                        stmt.setString(4, paymentStatus);
                         stmt.executeUpdate();
                     }
                 } else {
                     String reference = referenceField.getText().trim();
-                    String paymentStatus = resolveAllowedStatus(
-                            conn, "pembayaran_digital", "status_pembayaran", "lunas");
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_digital "
                                     + "(id_transaksi, metode_digital, no_referensi, nominal, status_pembayaran) "
-                                    + "VALUES (?, ?, ?, ?, ?)")) {
+                                    + "VALUES (?, ?, ?, ?, 'berhasil')")) {
                         stmt.setLong(1, transactionId);
                         stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
                         stmt.setString(3, reference.isEmpty() ? null : reference);
                         stmt.setBigDecimal(4, total);
-                        stmt.setString(5, paymentStatus);
                         stmt.executeUpdate();
                     }
                 }
@@ -458,9 +470,10 @@ public class Transaksi extends JPanel {
                 }
 
                 try (PreparedStatement stmt = conn.prepareStatement(
-                        "INSERT INTO transaksi_log (nama_user, aksi, keterangan) "
-                                + "VALUES ('Kasir', 'Tambah Transaksi', ?)")) {
-                    stmt.setString(1, "Transaksi #" + transactionId + " dibayar "
+                        "INSERT INTO transaksi_log (id_transaksi, nama_user, aksi, keterangan) "
+                                + "VALUES (?, 'Kasir', 'Tambah Transaksi', ?)")) {
+                    stmt.setLong(1, transactionId);
+                    stmt.setString(2, "Transaksi #" + transactionId + " dibayar "
                             + paymentType.toLowerCase());
                     stmt.executeUpdate();
                 }
@@ -478,98 +491,6 @@ public class Transaksi extends JPanel {
         }
     }
 
-    private String resolveAllowedStatus(
-            Connection conn,
-            String tableName,
-            String columnName,
-            String preferred) throws SQLException {
-        LinkedHashSet<String> allowed = new LinkedHashSet<>();
-        String defaultValue = null;
-
-        try (PreparedStatement stmt = conn.prepareStatement(
-                "SELECT COLUMN_TYPE, COLUMN_DEFAULT "
-                        + "FROM information_schema.COLUMNS "
-                        + "WHERE TABLE_SCHEMA = DATABASE() "
-                        + "AND TABLE_NAME = ? AND COLUMN_NAME = ?")) {
-            stmt.setString(1, tableName);
-            stmt.setString(2, columnName);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    String columnType = rs.getString("COLUMN_TYPE");
-                    defaultValue = rs.getString("COLUMN_DEFAULT");
-                    collectQuotedValues(columnType, allowed);
-                }
-            }
-        }
-
-        try (PreparedStatement stmt = conn.prepareStatement(
-                "SELECT cc.CHECK_CLAUSE "
-                        + "FROM information_schema.TABLE_CONSTRAINTS tc "
-                        + "JOIN information_schema.CHECK_CONSTRAINTS cc "
-                        + "ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA "
-                        + "AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME "
-                        + "WHERE tc.TABLE_SCHEMA = DATABASE() "
-                        + "AND tc.TABLE_NAME = ? "
-                        + "AND tc.CONSTRAINT_TYPE = 'CHECK' "
-                        + "AND cc.CHECK_CLAUSE LIKE ?")) {
-            stmt.setString(1, tableName);
-            stmt.setString(2, "%`" + columnName + "`%");
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    collectQuotedValues(rs.getString("CHECK_CLAUSE"), allowed);
-                }
-            }
-        } catch (SQLException ignored) {
-            // Older MySQL/MariaDB versions do not expose CHECK_CONSTRAINTS.
-        }
-
-        if (defaultValue != null) {
-            String normalizedDefault = defaultValue.replace("'", "").trim();
-            if (!normalizedDefault.isEmpty()) {
-                allowed.add(normalizedDefault);
-            }
-        }
-
-        String[] priorities = tableName.contains("transaksi")
-                ? new String[] {
-                        "lunas", "dibayar", "paid", "completed", "selesai",
-                        "berhasil", "sukses", "pending", "diproses", "baru", "menunggu"
-                }
-                : new String[] {
-                        "lunas", "dibayar", "paid", "completed", "selesai",
-                        "berhasil", "sukses", "pending"
-                };
-
-        for (String candidate : priorities) {
-            for (String value : allowed) {
-                if (value.equalsIgnoreCase(candidate)) {
-                    return value;
-                }
-            }
-        }
-
-        if (!allowed.isEmpty()) {
-            return allowed.iterator().next();
-        }
-        if (defaultValue != null) {
-            String normalizedDefault = defaultValue.replace("'", "").trim();
-            if (!normalizedDefault.isEmpty()) {
-                return normalizedDefault;
-            }
-        }
-        return preferred;
-    }
-
-    private static void collectQuotedValues(String text, LinkedHashSet<String> values) {
-        if (text == null) {
-            return;
-        }
-        Matcher matcher = Pattern.compile("'([^']*)'").matcher(text);
-        while (matcher.find()) {
-            values.add(matcher.group(1).replace("''", "'"));
-        }
-    }
-
     private Long insertCustomer(Connection conn) throws SQLException {
         String name = customerNameField.getText().trim();
         String phone = customerPhoneField.getText().trim();
@@ -584,69 +505,6 @@ public class Transaksi extends JPanel {
             stmt.executeUpdate();
             try (ResultSet rs = stmt.getGeneratedKeys()) {
                 return rs.next() ? rs.getLong(1) : null;
-            }
-        }
-    }
-
-    private void createTransactionTables() throws SQLException {
-        List<String> statements = new ArrayList<>();
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS transaksi (
-                    id_transaksi INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_pembeli INT NULL,
-                    id_meja INT NULL,
-                    waktu_transaksi TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    status VARCHAR(20) NOT NULL DEFAULT 'lunas',
-                    total DECIMAL(12,2) NOT NULL DEFAULT 0
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS detail_transaksi (
-                    id_detail INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    id_menu INT NOT NULL,
-                    qty INT NOT NULL,
-                    harga_satuan DECIMAL(12,2) NOT NULL,
-                    subtotal DECIMAL(12,2) NOT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS pembayaran_tunai (
-                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    nominal DECIMAL(12,2) NOT NULL,
-                    cash_received DECIMAL(12,2) NOT NULL,
-                    status_pembayaran VARCHAR(20) NOT NULL,
-                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    paid_by INT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS pembayaran_digital (
-                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    metode_digital VARCHAR(30) NOT NULL,
-                    no_referensi VARCHAR(100) NULL,
-                    nominal DECIMAL(12,2) NOT NULL,
-                    status_pembayaran VARCHAR(20) NOT NULL,
-                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    paid_by INT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS transaksi_log (
-                    id_log INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    waktu TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    nama_user VARCHAR(100) NOT NULL,
-                    aksi VARCHAR(100) NOT NULL,
-                    keterangan TEXT NULL
-                ) ENGINE=InnoDB
-                """);
-
-        try (Connection conn = DatabaseConnection.getConnection();
-                Statement stmt = conn.createStatement()) {
-            for (String sql : statements) {
-                stmt.executeUpdate(sql);
             }
         }
     }

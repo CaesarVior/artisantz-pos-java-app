@@ -2,7 +2,6 @@ package views;
 
 import config.ConnectionProvider;
 import config.DatabaseConnection;
-import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -32,20 +31,10 @@ public class MainFrame extends JFrame {
     private static final int SIDEBAR_WIDTH = 180;
 
     private final JSplitPane splitPane;
-    private final CategoryPanel categoryPanel;
-    private final MenuPanel menuPanel;
-    private final MejaPanel mejaPanel;
-    private final PembeliPanel pembeliPanel;
-    private final Transaksi transaksiPanel;
-    private final DetailTransaksi detailTransaksiPanel;
-    private final FramePembayaran pembayaranFrame;
-    private final FrameUserLog userLogFrame;
-    private final JComponent pembayaranPanel;
-    private final JComponent userLogPanel;
     private final JButton[] navButtons;
-    private JButton pembayaranNavButton;
 
-    setTitle("Artisantz POS");
+    public MainFrame(List<NavigablePage> pages) {
+        setTitle("Artisantz POS");
         setSize(1050, 620);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
@@ -57,95 +46,35 @@ public class MainFrame extends JFrame {
         JLabel brandLabel = new JLabel("Artisantz POS");
         brandLabel.setAlignmentX(LEFT_ALIGNMENT);
 
-        JButton categoryNavButton = createNavButton("Kategori Menu");
-        JButton menuNavButton = createNavButton("Daftar Menu");
-        JButton mejaNavButton = createNavButton("Meja");
-        JButton pembeliNavButton = createNavButton("Pembeli");
-        JButton transaksiNavButton = createNavButton("Transaksi Baru");
-        JButton detailTransaksiNavButton = createNavButton("Detail Transaksi");
-        pembayaranNavButton = createNavButton("Pembayaran");
-        JButton userLogNavButton = createNavButton("User & Log");
-
-        navButtons = new JButton[] {
-                categoryNavButton,
-                menuNavButton,
-                mejaNavButton,
-                pembeliNavButton,
-                transaksiNavButton,
-                detailTransaksiNavButton,
-                pembayaranNavButton,
-                userLogNavButton
-        };
-
         sidebar.add(brandLabel);
         sidebar.add(Box.createVerticalStrut(16));
 
-        for (NavigablePage page : pages) {
-            JButton button = new JButton(page.getTitle());
-            button.setAlignmentX(LEFT_ALIGNMENT);
-            button.addActionListener(e -> showPage(page, button));
-            navButtons.add(button);
+        navButtons = new JButton[pages.size()];
+        for (int i = 0; i < pages.size(); i++) {
+            NavigablePage page = pages.get(i);
+            JButton button = createNavButton(page.getTitle());
+            navButtons[i] = button;
+            int pageIndex = i;
+            button.addActionListener(e -> showPage(pages.get(pageIndex), button));
             sidebar.add(button);
             sidebar.add(Box.createVerticalStrut(8));
         }
+
         sidebar.add(Box.createVerticalGlue());
 
-        // Panel konten
-        categoryPanel = new CategoryPanel();
-        menuPanel = new MenuPanel();
-        mejaPanel = new MejaPanel();
-        pembeliPanel = new PembeliPanel();
-        transaksiPanel = new Transaksi();
-        detailTransaksiPanel = new DetailTransaksi();
-        pembayaranFrame = new FramePembayaran();
-        pembayaranPanel = extractContent(pembayaranFrame);
-        userLogFrame = new FrameUserLog();
-        userLogPanel = extractContent(userLogFrame);
-        transaksiPanel.setOnConfirmed(() -> {
-            pembayaranFrame.loadData();
-            userLogFrame.loadData();
-            showPage(pembayaranPanel, pembayaranNavButton);
-        });
-
-        // JSplitPane memisahkan sidebar kiri dan konten kanan (murni javax.swing)
-        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, categoryPanel);
+        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, pages.get(0).getView());
         splitPane.setDividerLocation(SIDEBAR_WIDTH);
         splitPane.setDividerSize(4);
         splitPane.setEnabled(false);
 
-        categoryNavButton.addActionListener(e -> {
-            categoryPanel.loadData();
-            showPage(categoryPanel, categoryNavButton);
-        });
-        menuNavButton.addActionListener(e -> {
-            menuPanel.loadData();
-            showPage(menuPanel, menuNavButton);
-        });
-        mejaNavButton.addActionListener(e -> {
-            showPage(mejaPanel, mejaNavButton);
-        });
-        pembeliNavButton.addActionListener(e -> {
-            showPage(pembeliPanel, pembeliNavButton);
-        });
-        transaksiNavButton.addActionListener(e -> {
-            transaksiPanel.loadData();
-            showPage(transaksiPanel, transaksiNavButton);
-        });
-        detailTransaksiNavButton.addActionListener(e -> {
-            detailTransaksiPanel.loadData();
-            showPage(detailTransaksiPanel, detailTransaksiNavButton);
-        });
-        pembayaranNavButton.addActionListener(e -> {
-            pembayaranFrame.loadData();
-            showPage(pembayaranPanel, pembayaranNavButton);
-        });
-        userLogNavButton.addActionListener(e -> {
-            userLogFrame.loadData();
-            showPage(userLogPanel, userLogNavButton);
-        });
-
         setContentPane(splitPane);
-        showPage(firstPage, navButtons.get(0));
+        showPage(pages.get(0), navButtons[0]);
+    }
+
+    private JButton createNavButton(String title) {
+        JButton button = new JButton(title);
+        button.setAlignmentX(LEFT_ALIGNMENT);
+        return button;
     }
 
     private void showPage(NavigablePage page, JButton activeButton) {
@@ -170,6 +99,7 @@ public class MainFrame extends JFrame {
                     new MenuPanel(menuRepo, kategoriRepo),
                     new MejaPanel(mejaRepo),
                     new PembeliPanel(new JdbcPembeliRepository(db)),
+                    new Transaksi(),
                     new DetailTransaksi(new JdbcDetailTransaksiRepository(db)),
                     new PembayaranPanel(
                             new JdbcPembayaranTunaiRepository(db),
