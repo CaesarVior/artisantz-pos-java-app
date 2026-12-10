@@ -1,34 +1,38 @@
 package views;
 
 import config.ConnectionProvider;
-<<<<<<< Updated upstream
-import config.DatabaseConnection;
-=======
->>>>>>> Stashed changes
-
 import java.awt.BorderLayout;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.concurrent.ExecutionException;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.JComponent;
+import javax.swing.SwingWorker;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
+import model.OcrValidationResult;
+import service.OcrService;
 
 public class Transaksi extends JPanel implements NavigablePage {
 
@@ -54,6 +58,8 @@ public class Transaksi extends JPanel implements NavigablePage {
     }
 
     private final ConnectionProvider connectionProvider;
+    private final OcrService ocrService;
+
     private final JComboBox<CustomerItem> customerBox;
     private final JTextField customerNameField;
     private final JTextField customerPhoneField;
@@ -63,30 +69,40 @@ public class Transaksi extends JPanel implements NavigablePage {
     private final JTextField quantityField;
     private final JComboBox<String> paymentBox;
     private final JTextField cashField;
+    private final JLabel splitCashLabel;
+    private final JTextField splitCashField;
+    private final JLabel splitDigitalAmountLabel;
+    private final JTextField splitDigitalAmountField;
     private final JComboBox<String> digitalMethodBox;
     private final JTextField referenceField;
+
+    private final JLabel proofLabel;
+    private final JPanel proofPanel;
+    private final JLabel proofFileLabel;
+    private final JButton chooseProofButton;
+    private final JLabel ocrLabel;
+    private final JLabel ocrStatusLabel;
+
     private final DefaultTableModel cartModel;
     private final JLabel totalLabel;
+    private final JButton addCartButton;
     private final JButton confirmButton;
-    private final ConnectionProvider connectionProvider;
+
+    private Path selectedProofFile;
+    private Path validatedProofFile;
+    private long validatedNominal = -1;
     private Runnable onConfirmed = () -> {};
 
-<<<<<<< Updated upstream
-    public Transaksi() {
-        this(new DatabaseConnection());
-    }
-
-=======
->>>>>>> Stashed changes
-    public Transaksi(ConnectionProvider connectionProvider) {
+    public Transaksi(ConnectionProvider connectionProvider, OcrService ocrService) {
         super(new BorderLayout(12, 12));
         this.connectionProvider = connectionProvider;
+        this.ocrService = ocrService;
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
 
         JPanel formPanel = new JPanel(new GridBagLayout());
         formPanel.setBorder(BorderFactory.createTitledBorder("Form Transaksi"));
         GridBagConstraints c = new GridBagConstraints();
-        c.insets = new Insets(5, 5, 5, 5);
+        c.insets = new Insets(4, 5, 4, 5);
         c.fill = GridBagConstraints.HORIZONTAL;
 
         customerBox = new JComboBox<>();
@@ -96,10 +112,28 @@ public class Transaksi extends JPanel implements NavigablePage {
         tableBox = new JComboBox<>();
         menuBox = new JComboBox<>();
         quantityField = new JTextField("1", 5);
-        paymentBox = new JComboBox<>(new String[] { "Tunai", "Digital" });
+        paymentBox = new JComboBox<>(new String[] { "Tunai", "Digital", "Split Payment" });
         cashField = new JTextField("0", 12);
+        splitCashField = new JTextField("0", 12);
+        splitDigitalAmountField = new JTextField("0", 12);
         digitalMethodBox = new JComboBox<>(new String[] { "QRIS", "Debit", "Kartu Kredit", "E-Wallet" });
         referenceField = new JTextField(16);
+        referenceField.setEditable(false);
+
+        NumericInputFilter.install(customerPhoneField, this, "No. HP", false);
+        NumericInputFilter.install(quantityField, this, "Jumlah", false);
+        NumericInputFilter.install(cashField, this, "Uang Diterima", true);
+        NumericInputFilter.install(splitCashField, this, "Bagian Tunai", true);
+        NumericInputFilter.install(splitDigitalAmountField, this, "Bagian Digital", true);
+
+        chooseProofButton = new JButton("Pilih Bukti...");
+        chooseProofButton.addActionListener(event -> chooseProofImage());
+        proofFileLabel = new JLabel("Belum dipilih");
+        proofPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        proofPanel.add(chooseProofButton);
+        proofPanel.add(proofFileLabel);
+
+        ocrStatusLabel = new JLabel("Otomatis saat tambah pesanan / pilih bukti");
 
         addFormRow(formPanel, c, 0, "Customer:", customerBox);
         addFormRow(formPanel, c, 1, "Nama Customer Baru:", customerNameField);
@@ -112,11 +146,15 @@ public class Transaksi extends JPanel implements NavigablePage {
         addFormRow(formPanel, c, 8, "Uang Diterima:", cashField);
         addFormRow(formPanel, c, 9, "Metode Digital:", digitalMethodBox);
         addFormRow(formPanel, c, 10, "No. Referensi:", referenceField);
+        splitCashLabel = addFormRow(formPanel, c, 11, "Bagian Tunai:", splitCashField);
+        splitDigitalAmountLabel = addFormRow(formPanel, c, 12, "Bagian Digital:", splitDigitalAmountField);
+        proofLabel = addFormRow(formPanel, c, 13, "Bukti Transfer:", proofPanel);
+        ocrLabel = addFormRow(formPanel, c, 14, "Status OCR:", ocrStatusLabel);
 
-        JButton addCartButton = new JButton("Tambah ke Pesanan");
+        addCartButton = new JButton("Tambah ke Pesanan");
         addCartButton.addActionListener(event -> addToCart());
         c.gridx = 1;
-        c.gridy = 11;
+        c.gridy = 15;
         c.weightx = 1;
         formPanel.add(addCartButton, c);
 
@@ -158,24 +196,8 @@ public class Transaksi extends JPanel implements NavigablePage {
         add(mainForm, BorderLayout.CENTER);
         add(footer, BorderLayout.SOUTH);
 
-        loadFormData();
         updateCustomerForm();
         updatePaymentForm();
-    }
-
-    @Override
-    public String getTitle() {
-        return "Transaksi Baru";
-    }
-
-    @Override
-    public JComponent getView() {
-        return this;
-    }
-
-    @Override
-    public void refresh() {
-        loadData();
     }
 
     public void setOnConfirmed(Runnable onConfirmed) {
@@ -197,14 +219,21 @@ public class Transaksi extends JPanel implements NavigablePage {
         loadFormData();
     }
 
-    private void addFormRow(JPanel panel, GridBagConstraints c, int row, String label, java.awt.Component component) {
+    public void loadData() {
+        loadFormData();
+    }
+
+    private JLabel addFormRow(
+            JPanel panel, GridBagConstraints c, int row, String label, java.awt.Component component) {
+        JLabel labelComponent = new JLabel(label);
         c.gridx = 0;
         c.gridy = row;
         c.weightx = 0;
-        panel.add(new JLabel(label), c);
+        panel.add(labelComponent, c);
         c.gridx = 1;
         c.weightx = 1;
         panel.add(component, c);
+        return labelComponent;
     }
 
     private void loadFormData() {
@@ -246,13 +275,56 @@ public class Transaksi extends JPanel implements NavigablePage {
                             rs.getBigDecimal("harga")));
                 }
             }
+
+            refreshAutoReference(conn);
         } catch (Exception e) {
             showError("Gagal memuat data transaksi: " + e.getMessage());
         }
     }
 
-    public void loadData() {
-        loadFormData();
+    private String generateNextReference(Connection conn) throws SQLException {
+        String datePart = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String prefix = "ART-" + datePart + "-";
+        int maxSeq = 0;
+
+        String sql = "SELECT no_referensi FROM pembayaran_digital WHERE no_referensi LIKE ?";
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, prefix + "%");
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    String ref = rs.getString("no_referensi");
+                    if (ref != null && ref.startsWith(prefix)) {
+                        try {
+                            int seq = Integer.parseInt(ref.substring(prefix.length()));
+                            if (seq > maxSeq) {
+                                maxSeq = seq;
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // Abaikan referensi dengan format lama
+                        }
+                    }
+                }
+            }
+        }
+        return String.format("%s%04d", prefix, maxSeq + 1);
+    }
+
+    private void refreshAutoReference(Connection conn) throws SQLException {
+        String paymentType = (String) paymentBox.getSelectedItem();
+        if ("Digital".equals(paymentType) || "Split Payment".equals(paymentType)) {
+            referenceField.setText(generateNextReference(conn));
+        } else {
+            referenceField.setText("");
+        }
+    }
+
+    private void refreshAutoReferenceAsync() {
+        try (Connection conn = connectionProvider.getConnection()) {
+            refreshAutoReference(conn);
+        } catch (Exception ignored) {
+            String datePart = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+            referenceField.setText("ART-" + datePart + "-0001");
+        }
     }
 
     private void updateCustomerForm() {
@@ -263,14 +335,153 @@ public class Transaksi extends JPanel implements NavigablePage {
     }
 
     private void updatePaymentForm() {
-        boolean cash = "Tunai".equals(paymentBox.getSelectedItem());
+        String paymentType = (String) paymentBox.getSelectedItem();
+        boolean cash = "Tunai".equals(paymentType);
+        boolean digital = "Digital".equals(paymentType);
+        boolean split = "Split Payment".equals(paymentType);
+        boolean needsProof = digital || split;
+
         cashField.setEnabled(cash);
-        digitalMethodBox.setEnabled(!cash);
-        referenceField.setEnabled(!cash);
+        digitalMethodBox.setEnabled(needsProof);
+        referenceField.setEnabled(needsProof);
+
+        splitCashLabel.setVisible(split);
+        splitCashField.setVisible(split);
+        splitDigitalAmountLabel.setVisible(split);
+        splitDigitalAmountField.setVisible(split);
+
+        proofLabel.setVisible(needsProof);
+        proofPanel.setVisible(needsProof);
+        ocrLabel.setVisible(needsProof);
+        ocrStatusLabel.setVisible(needsProof);
+
         if (cash) {
             cashField.setText(getTotal().toString());
             referenceField.setText("");
+            resetOcrState();
+        } else {
+            refreshAutoReferenceAsync();
+            if (split) {
+                BigDecimal cashPart = getTotal().divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+                splitCashField.setText(cashPart.toString());
+                splitDigitalAmountField.setText(getTotal().subtract(cashPart).toString());
+            }
         }
+        revalidate();
+        repaint();
+    }
+
+    private void chooseProofImage() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Pilih Bukti Transfer (JPG, PNG, WebP)");
+        chooser.setFileFilter(new FileNameExtensionFilter(
+                "Gambar Bukti Transfer (*.jpg, *.jpeg, *.png, *.webp)",
+                "jpg", "jpeg", "png", "webp"));
+        int result = chooser.showOpenDialog(this);
+        if (result == JFileChooser.APPROVE_OPTION && chooser.getSelectedFile() != null) {
+            selectedProofFile = chooser.getSelectedFile().toPath();
+            validatedProofFile = null;
+            validatedNominal = -1;
+            proofFileLabel.setText(selectedProofFile.getFileName().toString());
+            ocrStatusLabel.setText("Belum divalidasi");
+            triggerAutoOcrIfReady();
+        }
+    }
+
+    private void resetOcrState() {
+        selectedProofFile = null;
+        validatedProofFile = null;
+        validatedNominal = -1;
+        proofFileLabel.setText("Belum dipilih");
+        ocrStatusLabel.setText("Otomatis saat tambah pesanan / pilih bukti");
+    }
+
+    private Long resolveDigitalNominalQuietly() {
+        String paymentType = (String) paymentBox.getSelectedItem();
+        if ("Digital".equals(paymentType)) {
+            BigDecimal total = getTotal();
+            return total.signum() > 0 ? total.setScale(0, RoundingMode.HALF_UP).longValue() : null;
+        }
+        if ("Split Payment".equals(paymentType)) {
+            try {
+                BigDecimal digitalAmt = new BigDecimal(splitDigitalAmountField.getText().trim());
+                return digitalAmt.signum() > 0 ? digitalAmt.setScale(0, RoundingMode.HALF_UP).longValue() : null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void triggerAutoOcrIfReady() {
+        String paymentType = (String) paymentBox.getSelectedItem();
+        if (!"Digital".equals(paymentType) && !"Split Payment".equals(paymentType)) {
+            return;
+        }
+        if (selectedProofFile == null) {
+            return;
+        }
+        Long nominal = resolveDigitalNominalQuietly();
+        if (nominal == null) {
+            return;
+        }
+        executeOcrValidation(selectedProofFile, nominal, null);
+    }
+
+    private void executeOcrValidation(Path proofFile, long nominal, Runnable onValidSuccess) {
+        setOcrBusy(true);
+        ocrStatusLabel.setText("Memvalidasi ke OCR...");
+
+        new SwingWorker<OcrValidationResult, Void>() {
+            @Override
+            protected OcrValidationResult doInBackground() throws Exception {
+                return ocrService.validateProof(proofFile, nominal);
+            }
+
+            @Override
+            protected void done() {
+                setOcrBusy(false);
+                try {
+                    OcrValidationResult result = get();
+                    if (result.valid()) {
+                        validatedProofFile = proofFile;
+                        validatedNominal = nominal;
+                        ocrStatusLabel.setText("Valid (Rp " + nominal + ")");
+                        if (onValidSuccess != null) {
+                            onValidSuccess.run();
+                        } else {
+                            JOptionPane.showMessageDialog(
+                                    Transaksi.this,
+                                    result.summaryDetail(),
+                                    "OCR Valid",
+                                    JOptionPane.INFORMATION_MESSAGE);
+                        }
+                    } else {
+                        validatedProofFile = null;
+                        validatedNominal = -1;
+                        ocrStatusLabel.setText("Tidak valid");
+                        JOptionPane.showMessageDialog(
+                                Transaksi.this,
+                                result.summaryDetail(),
+                                "Validasi OCR Ditolak",
+                                JOptionPane.WARNING_MESSAGE);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    ocrStatusLabel.setText("Dibatalkan");
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    ocrStatusLabel.setText("Error OCR");
+                    showError("Gagal menghubungi API OCR: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void setOcrBusy(boolean busy) {
+        chooseProofButton.setEnabled(!busy);
+        addCartButton.setEnabled(!busy);
+        confirmButton.setEnabled(!busy);
     }
 
     private void addToCart() {
@@ -292,6 +503,38 @@ public class Transaksi extends JPanel implements NavigablePage {
             return;
         }
 
+        String paymentType = (String) paymentBox.getSelectedItem();
+        if ("Digital".equals(paymentType) || "Split Payment".equals(paymentType)) {
+            if (selectedProofFile == null) {
+                showError("Pilih gambar bukti transfer terlebih dahulu.");
+                return;
+            }
+            BigDecimal prospectiveTotal = getTotal().add(menu.price.multiply(BigDecimal.valueOf(quantity)));
+            long expectedNominal;
+            if ("Split Payment".equals(paymentType)) {
+                Long splitInput = resolveDigitalNominalQuietly();
+                if (splitInput != null) {
+                    expectedNominal = splitInput;
+                } else {
+                    BigDecimal cashPart = prospectiveTotal.divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+                    expectedNominal = prospectiveTotal.subtract(cashPart).setScale(0, RoundingMode.HALF_UP).longValue();
+                }
+            } else {
+                expectedNominal = prospectiveTotal.setScale(0, RoundingMode.HALF_UP).longValue();
+            }
+
+            if (selectedProofFile.equals(validatedProofFile) && validatedNominal == expectedNominal) {
+                appendMenuToCart(menu, quantity);
+            } else {
+                executeOcrValidation(selectedProofFile, expectedNominal, () -> appendMenuToCart(menu, quantity));
+            }
+            return;
+        }
+
+        appendMenuToCart(menu, quantity);
+    }
+
+    private void appendMenuToCart(MenuItem menu, int quantity) {
         for (int i = 0; i < cartModel.getRowCount(); i++) {
             long id = (long) cartModel.getValueAt(i, 0);
             if (id == menu.id) {
@@ -335,6 +578,10 @@ public class Transaksi extends JPanel implements NavigablePage {
         totalLabel.setText("Total: Rp " + total);
         if ("Tunai".equals(paymentBox.getSelectedItem())) {
             cashField.setText(total.toString());
+        } else if ("Split Payment".equals(paymentBox.getSelectedItem())) {
+            BigDecimal cashPart = total.divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+            splitCashField.setText(cashPart.toString());
+            splitDigitalAmountField.setText(total.subtract(cashPart).toString());
         }
     }
 
@@ -366,7 +613,11 @@ public class Transaksi extends JPanel implements NavigablePage {
             showError("Total transaksi harus lebih dari 0.");
             return;
         }
+
         String paymentType = (String) paymentBox.getSelectedItem();
+        BigDecimal splitCashAmount = null;
+        BigDecimal splitDigitalAmount = null;
+
         if ("Tunai".equals(paymentType)) {
             BigDecimal cash;
             try {
@@ -379,8 +630,59 @@ public class Transaksi extends JPanel implements NavigablePage {
                 showError("Uang diterima kurang dari total pembayaran.");
                 return;
             }
+            promptAndSave(customerId, total, paymentType, null, null);
+            return;
         }
 
+        if ("Split Payment".equals(paymentType)) {
+            try {
+                splitCashAmount = new BigDecimal(splitCashField.getText().trim());
+                splitDigitalAmount = new BigDecimal(splitDigitalAmountField.getText().trim());
+            } catch (NumberFormatException e) {
+                showError("Bagian tunai dan digital harus berupa angka.");
+                return;
+            }
+            if (splitCashAmount.signum() <= 0 || splitDigitalAmount.signum() <= 0) {
+                showError("Bagian tunai dan digital harus lebih dari 0.");
+                return;
+            }
+            if (splitCashAmount.add(splitDigitalAmount).compareTo(total) != 0) {
+                showError("Jumlah pembayaran tunai dan digital harus sama dengan total transaksi.");
+                return;
+            }
+        }
+
+        // Digital & Split Payment wajib bukti transfer + validasi OCR
+        if (selectedProofFile == null) {
+            showError("Pilih gambar bukti transfer terlebih dahulu untuk pembayaran " + paymentType + ".");
+            return;
+        }
+
+        long expectedDigitalNominal = ("Split Payment".equals(paymentType) ? splitDigitalAmount : total)
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValue();
+
+        final Long finalCustomerId = customerId;
+        final BigDecimal finalSplitCash = splitCashAmount;
+        final BigDecimal finalSplitDigital = splitDigitalAmount;
+
+        boolean alreadyValidated = selectedProofFile.equals(validatedProofFile)
+                && validatedNominal == expectedDigitalNominal;
+
+        if (alreadyValidated) {
+            promptAndSave(finalCustomerId, total, paymentType, finalSplitCash, finalSplitDigital);
+        } else {
+            executeOcrValidation(selectedProofFile, expectedDigitalNominal, () ->
+                    promptAndSave(finalCustomerId, total, paymentType, finalSplitCash, finalSplitDigital));
+        }
+    }
+
+    private void promptAndSave(
+            Long customerId,
+            BigDecimal total,
+            String paymentType,
+            BigDecimal splitCashAmount,
+            BigDecimal splitDigitalAmount) {
         int confirm = JOptionPane.showConfirmDialog(
                 this,
                 "Konfirmasi transaksi sebesar Rp " + total + "?",
@@ -392,7 +694,8 @@ public class Transaksi extends JPanel implements NavigablePage {
 
         confirmButton.setEnabled(false);
         try {
-            long transactionId = saveTransaction(customerId, total, paymentType);
+            long transactionId = saveTransaction(
+                    customerId, total, paymentType, splitCashAmount, splitDigitalAmount);
             JOptionPane.showMessageDialog(
                     this,
                     "Pembayaran berhasil. ID transaksi: " + transactionId,
@@ -408,13 +711,13 @@ public class Transaksi extends JPanel implements NavigablePage {
         }
     }
 
-    private long saveTransaction(Long existingCustomerId, BigDecimal total, String paymentType)
+    private long saveTransaction(
+            Long existingCustomerId,
+            BigDecimal total,
+            String paymentType,
+            BigDecimal splitCashAmount,
+            BigDecimal splitDigitalAmount)
             throws SQLException {
-<<<<<<< Updated upstream
-=======
-        createTransactionTables();
-
->>>>>>> Stashed changes
         try (Connection conn = connectionProvider.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -476,16 +779,40 @@ public class Transaksi extends JPanel implements NavigablePage {
                         stmt.setBigDecimal(3, cash);
                         stmt.executeUpdate();
                     }
-                } else {
-                    String reference = referenceField.getText().trim();
+                } else if ("Digital".equals(paymentType)) {
+                    String reference = generateNextReference(conn);
+                    referenceField.setText(reference);
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_digital "
                                     + "(id_transaksi, metode_digital, no_referensi, nominal, status_pembayaran) "
                                     + "VALUES (?, ?, ?, ?, 'berhasil')")) {
                         stmt.setLong(1, transactionId);
                         stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
-                        stmt.setString(3, reference.isEmpty() ? null : reference);
+                        stmt.setString(3, reference);
                         stmt.setBigDecimal(4, total);
+                        stmt.executeUpdate();
+                    }
+                } else {
+                    BigDecimal cash = splitCashAmount;
+                    String reference = generateNextReference(conn);
+                    referenceField.setText(reference);
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO pembayaran_tunai "
+                                    + "(id_transaksi, nominal, cash_received, status_pembayaran) "
+                                    + "VALUES (?, ?, ?, 'berhasil')")) {
+                        stmt.setLong(1, transactionId);
+                        stmt.setBigDecimal(2, cash);
+                        stmt.setBigDecimal(3, cash);
+                        stmt.executeUpdate();
+                    }
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO pembayaran_digital "
+                                    + "(id_transaksi, metode_digital, no_referensi, nominal, status_pembayaran) "
+                                    + "VALUES (?, ?, ?, ?, 'berhasil')")) {
+                        stmt.setLong(1, transactionId);
+                        stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
+                        stmt.setString(3, reference);
+                        stmt.setBigDecimal(4, splitDigitalAmount);
                         stmt.executeUpdate();
                     }
                 }
@@ -537,79 +864,16 @@ public class Transaksi extends JPanel implements NavigablePage {
         }
     }
 
-<<<<<<< Updated upstream
-=======
-    private void createTransactionTables() throws SQLException {
-        List<String> statements = new ArrayList<>();
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS transaksi (
-                    id_transaksi INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_pembeli INT NULL,
-                    id_meja INT NULL,
-                    waktu_transaksi TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    status VARCHAR(20) NOT NULL DEFAULT 'lunas',
-                    total DECIMAL(12,2) NOT NULL DEFAULT 0
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS detail_transaksi (
-                    id_detail INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    id_menu INT NOT NULL,
-                    qty INT NOT NULL,
-                    harga_satuan DECIMAL(12,2) NOT NULL,
-                    subtotal DECIMAL(12,2) NOT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS pembayaran_tunai (
-                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    nominal DECIMAL(12,2) NOT NULL,
-                    cash_received DECIMAL(12,2) NOT NULL,
-                    status_pembayaran VARCHAR(20) NOT NULL,
-                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    paid_by INT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS pembayaran_digital (
-                    id_pembayaran INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    id_transaksi INT NOT NULL,
-                    metode_digital VARCHAR(30) NOT NULL,
-                    no_referensi VARCHAR(100) NULL,
-                    nominal DECIMAL(12,2) NOT NULL,
-                    status_pembayaran VARCHAR(20) NOT NULL,
-                    waktu_pembayaran TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    paid_by INT NULL
-                ) ENGINE=InnoDB
-                """);
-        statements.add("""
-                CREATE TABLE IF NOT EXISTS transaksi_log (
-                    id_log INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    waktu TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    nama_user VARCHAR(100) NOT NULL,
-                    aksi VARCHAR(100) NOT NULL,
-                    keterangan TEXT NULL
-                ) ENGINE=InnoDB
-                """);
-
-        try (Connection conn = connectionProvider.getConnection();
-                Statement stmt = conn.createStatement()) {
-            for (String sql : statements) {
-                stmt.executeUpdate(sql);
-            }
-        }
-    }
-
->>>>>>> Stashed changes
     private void clearAfterPayment() {
         cartModel.setRowCount(0);
         customerNameField.setText("");
         customerPhoneField.setText("");
         customerEmailField.setText("");
         referenceField.setText("");
+        splitCashField.setText("0");
+        splitDigitalAmountField.setText("0");
         quantityField.setText("1");
+        resetOcrState();
         updateTotal();
     }
 

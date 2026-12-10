@@ -25,6 +25,8 @@ import repository.JdbcPembayaranTunaiRepository;
 import repository.JdbcPembeliRepository;
 import repository.JdbcTransaksiLogRepository;
 import repository.JdbcUserRepository;
+import service.HttpOcrService;
+import service.OcrService;
 
 public class MainFrame extends JFrame {
 
@@ -89,6 +91,7 @@ public class MainFrame extends JFrame {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             ConnectionProvider db = new DatabaseConnection();
+            OcrService ocrService = new HttpOcrService();
 
             CrudRepository<KategoriMenu> kategoriRepo = new JdbcKategoriRepository(db);
             CrudRepository<MenuItem> menuRepo = new JdbcMenuRepository(db);
@@ -99,7 +102,7 @@ public class MainFrame extends JFrame {
                     new MenuPanel(menuRepo, kategoriRepo),
                     new MejaPanel(mejaRepo),
                     new PembeliPanel(new JdbcPembeliRepository(db)),
-                    new Transaksi(),
+                    new Transaksi(db, ocrService),
                     new DetailTransaksi(new JdbcDetailTransaksiRepository(db)),
                     new PembayaranPanel(
                             new JdbcPembayaranTunaiRepository(db),

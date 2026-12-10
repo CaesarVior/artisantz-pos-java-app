@@ -144,6 +144,7 @@ public class MenuPanel extends JPanel implements NavigablePage {
         JTextField nameField = new JTextField(20);
         JComboBox<KategoriMenu> categoryBox = new JComboBox<>(categories.toArray(new KategoriMenu[0]));
         JTextField priceField = new JTextField(20);
+        NumericInputFilter.install(priceField, this, "Harga", true);
         JComboBox<String> statusBox = new JComboBox<>(STATUS_OPTIONS);
         JTextField varianField = new JTextField(20);
         JTextField deskripsiField = new JTextField(20);
@@ -202,6 +203,7 @@ public class MenuPanel extends JPanel implements NavigablePage {
             }
         }
         JTextField priceField = new JTextField(currentPrice.toPlainString(), 20);
+        NumericInputFilter.install(priceField, this, "Harga", true);
         JComboBox<String> statusBox = new JComboBox<>(STATUS_OPTIONS);
         statusBox.setSelectedItem(currentStatus);
         JTextField varianField = new JTextField(currentVarian, 20);
