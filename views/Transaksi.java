@@ -8,6 +8,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -58,6 +59,10 @@ public class Transaksi extends JPanel implements NavigablePage {
     private final JTextField quantityField;
     private final JComboBox<String> paymentBox;
     private final JTextField cashField;
+    private final JLabel splitCashLabel;
+    private final JTextField splitCashField;
+    private final JLabel splitDigitalAmountLabel;
+    private final JTextField splitDigitalAmountField;
     private final JComboBox<String> digitalMethodBox;
     private final JTextField referenceField;
     private final DefaultTableModel cartModel;
@@ -88,8 +93,10 @@ public class Transaksi extends JPanel implements NavigablePage {
         tableBox = new JComboBox<>();
         menuBox = new JComboBox<>();
         quantityField = new JTextField("1", 5);
-        paymentBox = new JComboBox<>(new String[] { "Tunai", "Digital" });
+        paymentBox = new JComboBox<>(new String[] { "Tunai", "Digital", "Split Payment" });
         cashField = new JTextField("0", 12);
+        splitCashField = new JTextField("0", 12);
+        splitDigitalAmountField = new JTextField("0", 12);
         digitalMethodBox = new JComboBox<>(new String[] { "QRIS", "Debit", "Kartu Kredit", "E-Wallet" });
         referenceField = new JTextField(16);
 
@@ -104,11 +111,13 @@ public class Transaksi extends JPanel implements NavigablePage {
         addFormRow(formPanel, c, 8, "Uang Diterima:", cashField);
         addFormRow(formPanel, c, 9, "Metode Digital:", digitalMethodBox);
         addFormRow(formPanel, c, 10, "No. Referensi:", referenceField);
+        splitCashLabel = addFormRow(formPanel, c, 11, "Bagian Tunai:", splitCashField);
+        splitDigitalAmountLabel = addFormRow(formPanel, c, 12, "Bagian Digital:", splitDigitalAmountField);
 
         JButton addCartButton = new JButton("Tambah ke Pesanan");
         addCartButton.addActionListener(event -> addToCart());
         c.gridx = 1;
-        c.gridy = 11;
+        c.gridy = 13;
         c.weightx = 1;
         formPanel.add(addCartButton, c);
 
@@ -174,14 +183,17 @@ public class Transaksi extends JPanel implements NavigablePage {
         loadFormData();
     }
 
-    private void addFormRow(JPanel panel, GridBagConstraints c, int row, String label, java.awt.Component component) {
+    private JLabel addFormRow(
+            JPanel panel, GridBagConstraints c, int row, String label, java.awt.Component component) {
+        JLabel labelComponent = new JLabel(label);
         c.gridx = 0;
         c.gridy = row;
         c.weightx = 0;
-        panel.add(new JLabel(label), c);
+        panel.add(labelComponent, c);
         c.gridx = 1;
         c.weightx = 1;
         panel.add(component, c);
+        return labelComponent;
     }
 
     private void loadFormData() {
@@ -240,14 +252,27 @@ public class Transaksi extends JPanel implements NavigablePage {
     }
 
     private void updatePaymentForm() {
-        boolean cash = "Tunai".equals(paymentBox.getSelectedItem());
+        String paymentType = (String) paymentBox.getSelectedItem();
+        boolean cash = "Tunai".equals(paymentType);
+        boolean digital = "Digital".equals(paymentType);
+        boolean split = "Split Payment".equals(paymentType);
         cashField.setEnabled(cash);
-        digitalMethodBox.setEnabled(!cash);
-        referenceField.setEnabled(!cash);
+        digitalMethodBox.setEnabled(digital || split);
+        referenceField.setEnabled(digital || split);
+        splitCashLabel.setVisible(split);
+        splitCashField.setVisible(split);
+        splitDigitalAmountLabel.setVisible(split);
+        splitDigitalAmountField.setVisible(split);
         if (cash) {
             cashField.setText(getTotal().toString());
             referenceField.setText("");
+        } else if (split) {
+            BigDecimal cashPart = getTotal().divide(BigDecimal.valueOf(2), 2, RoundingMode.DOWN);
+            splitCashField.setText(cashPart.toString());
+            splitDigitalAmountField.setText(getTotal().subtract(cashPart).toString());
         }
+        revalidate();
+        repaint();
     }
 
     private void addToCart() {
@@ -344,6 +369,8 @@ public class Transaksi extends JPanel implements NavigablePage {
             return;
         }
         String paymentType = (String) paymentBox.getSelectedItem();
+        BigDecimal splitCashAmount = null;
+        BigDecimal splitDigitalAmount = null;
         if ("Tunai".equals(paymentType)) {
             BigDecimal cash;
             try {
@@ -354,6 +381,22 @@ public class Transaksi extends JPanel implements NavigablePage {
             }
             if (cash.compareTo(total) < 0) {
                 showError("Uang diterima kurang dari total pembayaran.");
+                return;
+            }
+        } else if ("Split Payment".equals(paymentType)) {
+            try {
+                splitCashAmount = new BigDecimal(splitCashField.getText().trim());
+                splitDigitalAmount = new BigDecimal(splitDigitalAmountField.getText().trim());
+            } catch (NumberFormatException e) {
+                showError("Bagian tunai dan digital harus berupa angka.");
+                return;
+            }
+            if (splitCashAmount.signum() <= 0 || splitDigitalAmount.signum() <= 0) {
+                showError("Bagian tunai dan digital harus lebih dari 0.");
+                return;
+            }
+            if (splitCashAmount.add(splitDigitalAmount).compareTo(total) != 0) {
+                showError("Jumlah pembayaran tunai dan digital harus sama dengan total transaksi.");
                 return;
             }
         }
@@ -369,7 +412,8 @@ public class Transaksi extends JPanel implements NavigablePage {
 
         confirmButton.setEnabled(false);
         try {
-            long transactionId = saveTransaction(customerId, total, paymentType);
+            long transactionId = saveTransaction(
+                    customerId, total, paymentType, splitCashAmount, splitDigitalAmount);
             JOptionPane.showMessageDialog(
                     this,
                     "Pembayaran berhasil. ID transaksi: " + transactionId,
@@ -385,7 +429,12 @@ public class Transaksi extends JPanel implements NavigablePage {
         }
     }
 
-    private long saveTransaction(Long existingCustomerId, BigDecimal total, String paymentType)
+    private long saveTransaction(
+            Long existingCustomerId,
+            BigDecimal total,
+            String paymentType,
+            BigDecimal splitCashAmount,
+            BigDecimal splitDigitalAmount)
             throws SQLException {
         try (Connection conn = connectionProvider.getConnection()) {
             conn.setAutoCommit(false);
@@ -448,7 +497,7 @@ public class Transaksi extends JPanel implements NavigablePage {
                         stmt.setBigDecimal(3, cash);
                         stmt.executeUpdate();
                     }
-                } else {
+                } else if ("Digital".equals(paymentType)) {
                     String reference = referenceField.getText().trim();
                     try (PreparedStatement stmt = conn.prepareStatement(
                             "INSERT INTO pembayaran_digital "
@@ -458,6 +507,28 @@ public class Transaksi extends JPanel implements NavigablePage {
                         stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
                         stmt.setString(3, reference.isEmpty() ? null : reference);
                         stmt.setBigDecimal(4, total);
+                        stmt.executeUpdate();
+                    }
+                } else {
+                    BigDecimal cash = splitCashAmount;
+                    String reference = referenceField.getText().trim();
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO pembayaran_tunai "
+                                    + "(id_transaksi, nominal, cash_received, status_pembayaran) "
+                                    + "VALUES (?, ?, ?, 'berhasil')")) {
+                        stmt.setLong(1, transactionId);
+                        stmt.setBigDecimal(2, cash);
+                        stmt.setBigDecimal(3, cash);
+                        stmt.executeUpdate();
+                    }
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO pembayaran_digital "
+                                    + "(id_transaksi, metode_digital, no_referensi, nominal, status_pembayaran) "
+                                    + "VALUES (?, ?, ?, ?, 'berhasil')")) {
+                        stmt.setLong(1, transactionId);
+                        stmt.setString(2, (String) digitalMethodBox.getSelectedItem());
+                        stmt.setString(3, reference.isEmpty() ? null : reference);
+                        stmt.setBigDecimal(4, splitDigitalAmount);
                         stmt.executeUpdate();
                     }
                 }
@@ -515,6 +586,8 @@ public class Transaksi extends JPanel implements NavigablePage {
         customerPhoneField.setText("");
         customerEmailField.setText("");
         referenceField.setText("");
+        splitCashField.setText("0");
+        splitDigitalAmountField.setText("0");
         quantityField.setText("1");
         updateTotal();
     }
